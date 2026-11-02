@@ -1,13 +1,17 @@
+import MotionLayer from '../components/MotionLayer'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Trash2, X, Check } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { db } from '../db'
-import { BODY_PARTS, type BodyPart, type ExerciseRecord } from '../types'
+import { type ExerciseRecord } from '../types'
 import { isTooShortToRecord } from '../lib/session'
 import { AEROBIC_TYPES } from '../lib/aerobic'
-import Header from '../components/Header'
-import { bodyPartMeta } from '../lib/bodyParts'
+import PageHead from '../components/PageHead'
+import Segmented from '../components/Segmented'
+import ThumbDock from '../components/ThumbDock'
+import ExercisePicker from '../components/ExercisePicker'
+import { X } from '../components/AppIcon'
 import type { WorkoutStorage } from '../data/accountTraining'
 
 const toLocalInput = (d: Date) => {
@@ -25,15 +29,17 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
 
-  const [mode, setMode] = useState<SessionMode>('strength')
-  const [name, setName] = useState('自由训练')
+  // 首页有氧卡片会带 ?aerobic=1&name=跑步 进来：直接落在有氧表单并填好项目名。
+  const [params] = useSearchParams()
+  const presetAerobic = params.get('aerobic') === '1'
+  const presetName = params.get('name')?.trim() ?? ''
+  const [mode, setMode] = useState<SessionMode>(presetAerobic ? 'aerobic' : 'strength')
+  const [name, setName] = useState(() => presetAerobic ? (presetName || AEROBIC_TYPES[0]) : '自由训练')
   const [date, setDate] = useState(() => toLocalInput(new Date()))
-  const [duration, setDuration] = useState(60)
+  const [duration, setDuration] = useState(presetAerobic ? 30 : 60)
   const [distance, setDistance] = useState('')
   const [exercises, setExercises] = useState<ExerciseRecord[]>([])
   const [selectingExercise, setSelectingExercise] = useState(false)
-  const [selectTab, setSelectTab] = useState<BodyPart>('肩')
-  const [customName, setCustomName] = useState('')
 
   const isAerobic = mode === 'aerobic'
 
@@ -46,7 +52,6 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
     setMode(next)
   }
 
-  const filteredExercises = allExercises.filter((e) => e.bodyPart === selectTab)
 
   const addExercise = (exerciseId: string, exerciseName: string) => {
     setExercises([...exercises, {
@@ -57,26 +62,11 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
     setSelectingExercise(false)
   }
 
-  const addCustomExercise = async () => {
-    const n = customName.trim()
-    if (!n) return
-    try {
-
-    const id = crypto.randomUUID()
-    const existing = await storage.exercises.toArray()
-    const nameExists = existing.find((e) => e.name === n && e.bodyPart === selectTab)
-    if (!nameExists) {
-      await storage.exercises.add({ id, name: n, bodyPart: selectTab, createdAt: Date.now() })
-    }
-
-    setExercises([...exercises, {
-      exerciseId: nameExists?.id ?? id,
-      exerciseName: n,
-      sets: [{ weight: undefined, reps: 12, completed: true }],
-    }])
-    setCustomName('')
-    setSelectingExercise(false)
-    } catch (error) { setSaveError(error instanceof Error ? error.message : '动作保存失败，请重试') }
+  const addCustomExercise = async (name: string, part: string) => {
+    const existing=(await storage.exercises.toArray()).find(item=>item.name===name && item.bodyPart===part)
+    const id=existing?.id ?? crypto.randomUUID()
+    if (!existing) await storage.exercises.add({id,name,bodyPart:part,createdAt:Date.now()})
+    addExercise(id,name)
   }
 
   const addSet = (exIdx: number) => {
@@ -145,33 +135,13 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
   }
 
   return (
-    <div className="ui-page">
-      <Header title={accountMode ? '补录账号训练' : '添加记录'} showBack />
-      {saveError && <p role="alert" className="p-4 text-sm text-red-500">{saveError}</p>}
-      {accountMode && <p className="px-4 pt-3 text-xs text-secondary">保存后进入账号待同步队列；首版已完成记录只读，请先核对内容。</p>}
+    <div className="cockpit-page add-session-page">
+      <PageHead title="补录训练" subtitle={accountMode ? '保存后自动同步' : '只记录，不改历史'} action={<button type="button" className="page-head-action" onClick={() => navigate(homePath)}>取消</button>} />
+      {saveError && <p role="alert" className="state-line is-error">{saveError}</p>}
 
-      <div className="mx-auto w-full max-w-3xl px-4 py-6 md:px-8 space-y-4">
+      <div className="add-session-content">
         {/* 力量 / 有氧 */}
-        <div className="flex gap-1 p-1 bg-surface-1 rounded-2xl border border-border shadow-card">
-          {([
-            ['strength', '力量训练'],
-            ['aerobic', '有氧训练'],
-          ] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => switchMode(value)}
-              aria-pressed={mode === value}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
-                mode === value
-                  ? 'bg-accent text-white'
-                  : 'text-secondary active:bg-surface-2'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented label="补录训练类型" value={mode} onChange={value => switchMode(value as SessionMode)} items={[{ value: 'strength', label: '力量训练' }, { value: 'aerobic', label: '有氧训练' }]} />
 
         {/* Basic info */}
         <div className="bg-surface-1 rounded-2xl p-4 border border-border shadow-card">
@@ -179,6 +149,7 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
             <div>
               <label className="text-muted text-xs mb-1.5 block">训练名称</label>
               <input
+                aria-label="训练名称"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={isAerobic ? '如：跑步' : '如：肩训日'}
@@ -207,6 +178,7 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
             <div>
               <label className="text-muted text-xs mb-1.5 block">训练时间</label>
               <input
+                aria-label="训练时间"
                 type="datetime-local"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -220,6 +192,8 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  aria-label="训练时长分钟"
                   value={duration}
                   onChange={(e) => setDuration(Number(e.target.value))}
                   // min=0 + step=0.5：有氧可以只练几十秒，写 0.5 就是 30 秒。
@@ -234,6 +208,8 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
                   <label className="text-muted text-xs mb-1.5 block">距离 km（可留空）</label>
                   <input
                     type="number"
+                    inputMode="decimal"
+                    aria-label="距离公里"
                     value={distance}
                     onChange={(e) => setDistance(e.target.value)}
                     min="0"
@@ -246,7 +222,7 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
             </div>
             {isAerobic && (
               <p className="text-muted text-[10px] leading-relaxed">
-                {accountMode ? '有氧可保存几十秒的训练；账号首版保存后只读，请先核对。' : '有氧不限制最短时长，几十秒也能先存下来，之后在详情页改。'}
+                {accountMode ? '有氧训练可按实际时长补录。' : '有氧不限制最短时长，几十秒也能先存下来，之后在详情页改。'}
               </p>
             )}
           </div>
@@ -275,6 +251,7 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
                         <span className="text-muted text-xs w-4">{setIdx + 1}</span>
                         <input
                           type="number"
+                          inputMode="decimal"
                           value={set.weight ?? ''}
                           onChange={(e) => updateSet(exIdx, setIdx, 'weight', e.target.value ? Number(e.target.value) : undefined)}
                           placeholder="重量"
@@ -283,6 +260,7 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
                         <span className="text-muted text-xs">kg</span>
                         <input
                           type="number"
+                          inputMode="numeric"
                           value={set.reps ?? ''}
                           onChange={(e) => updateSet(exIdx, setIdx, 'reps', e.target.value ? Number(e.target.value) : undefined)}
                           placeholder="次数"
@@ -317,84 +295,13 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
         </div>
         )}
 
-        {/* Save button */}
-        <button
-          onClick={handleSave}
-          disabled={saving || (!isAerobic && exercises.length === 0)}
-          className="ui-primary w-full"
-        >
-          保存记录
-        </button>
       </div>
 
+      <ThumbDock label="保存记录" onClick={() => void handleSave()} disabled={saving || (!isAerobic && exercises.length === 0)} loading={saving} />
+
       {/* Exercise selector */}
-      {selectingExercise && (
-        <div className="exercise-picker fixed inset-0 z-50 bg-surface-0 flex justify-center animate-fade-in">
-          <div className="picker-content flex h-full w-full max-w-2xl flex-col">
-          <div className="flex items-center justify-between px-4 h-14 border-b border-border bg-surface-0/80 backdrop-blur-xl">
-            <h3 className="text-primary font-semibold">选择动作</h3>
-            <button onClick={() => { setSelectingExercise(false); setCustomName('') }} className="p-1.5 rounded-lg active:bg-surface-2">
-              <X size={22} className="text-secondary" />
-            </button>
-          </div>
+      <MotionLayer open={selectingExercise} kind="picker" native={false}>{selectingExercise && <ExercisePicker exercises={allExercises} title="选择补录动作" onSelect={item=>addExercise(item.id,item.name)} onCreate={addCustomExercise} onClose={()=>setSelectingExercise(false)}/>}</MotionLayer>
 
-          <div className="px-4 py-3 border-b border-border">
-            <div className="flex items-center gap-2">
-              <input
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCustomExercise()}
-                placeholder="输入自定义动作名称"
-                className="flex-1 bg-surface-0 text-primary px-4 py-3 rounded-xl text-base outline-none border border-border focus:border-accent/50 transition-colors placeholder:text-muted"
-              />
-              <button
-                onClick={addCustomExercise}
-                disabled={!customName.trim()}
-                className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center active:bg-accent/20 disabled:opacity-30"
-              >
-                <Check size={18} className="text-accent-light" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex overflow-x-auto gap-2 px-4 py-3 border-b border-border no-scrollbar">
-            {BODY_PARTS.map((bp) => (
-              <button
-                key={bp}
-                onClick={() => setSelectTab(bp)}
-                className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${
-                  selectTab === bp
-                    ? 'bg-accent text-white'
-                    : 'bg-surface-1 text-secondary border border-border'
-                }`}
-              >
-                {bp}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-4 py-3">
-            {filteredExercises.map((ex, idx) => {
-              const m = bodyPartMeta(ex.bodyPart)
-              const ExIcon = m.icon
-              return (
-                <button
-                  key={ex.id}
-                  onClick={() => addExercise(ex.id, ex.name)}
-                  className="w-full flex items-center gap-3 text-left p-3.5 bg-surface-1 rounded-2xl mb-2 active:bg-surface-2 border border-border shadow-card tap-soft animate-pop-in"
-                  style={{ animationDelay: `${Math.min(idx, 8) * 0.03}s` }}
-                >
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${m.soft}`}>
-                    <ExIcon size={15} className={m.text} />
-                  </span>
-                  <span className="text-primary text-sm font-medium flex-1">{ex.name}</span>
-                </button>
-              )
-            })}
-          </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

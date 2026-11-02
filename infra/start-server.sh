@@ -40,6 +40,7 @@ if [[ $publish == true ]]; then
 else
   export WORKOUT_BIND_ADDRESS=127.0.0.1 WORKOUT_HTTP_PORT=8088 WORKOUT_HTTPS_PORT=8443
 fi
+if [[ -f ./load-rest-push-server.sh ]]; then . ./load-rest-push-server.sh; fi
 bash ./reload-server-tls.sh --check-only
 docker compose --env-file /dev/null -p workout-prod -f compose.server.yaml config --quiet
 docker compose --env-file /dev/null -p workout-prod -f compose.server.yaml up -d --pull never --wait --wait-timeout 180

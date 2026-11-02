@@ -1,5 +1,9 @@
 # 本机运行与 Docker 交付
 
+后续 agent 先读 [上线速查](../docs/deployment-quickstart.md)：先复用现有 PowerShell 7.4+，纯前端只更新Web；文档不替代本次发布授权。
+
+`prepare-web-revision.ps1`在已有完整发布包基础上创建新的前端修订包；server/db镜像引用及ID沿用已校验基线，仅归档新Web镜像。manifest明确标注基线依赖，目标机必须先暂存完整基线；常规stage脚本在导入后核对全部镜像ID，不满足依赖时拒绝。新版本目录及旧包保留，不覆盖归档、不删除镜像。适用于后端已冻结、仅前端补充修订的发布准备，不可当独立空机安装包。
+
 2026-10-19：V5训练迁移获准编写与隔离验证，服务器执行未获批准。包含V5的镜像即使关闭训练写开关，启动后端也会触发Flyway；仅可打包/暂存，不可据此启动服务器项目。实际域名与上线顺序见 `docs/gtworkout-deployment-checklist.md`。
 
 ## 百度云主机Docker准备
@@ -174,3 +178,8 @@ PowerShell 7.4+ 中运行：
 归档和私有核对清单保存在忽略目录 .cache/recovery/<唯一批次>/，不会自动清理。归档未加密，含账号、会话和备份数据，不可提交或公开；建议由你另行保存到受保护的备份位置。临时库限制 1 GiB 数据、256 MiB 内存，源快照最多持有 10 分钟；超限会失败，不能把失败当作通过。
 
 此脚本验证数据库恢复，不包含恢复后应用登录/下载、异地副本或版本回退；应用冷恢复和特定后端回退已由独立 P4 探针验证，见 [P4 验证](../docs/verification/2026-10-16-p4.md)。实际结果见 [恢复验证记录](../docs/verification/2026-10-16-recovery.md)。
+
+
+### 后台休息推送
+
+prepare-rest-push-server.sh仅在已批准服务器生成/核验P-256密钥；load-rest-push-server.sh由启动脚本source至进程环境，绝不输出密钥，不写.env。/opt/workout/config下PEM及两份base64url文件均root/0600。V8迁移和server/web更新需具体授权；实际更新仅--no-deps server web，保留db容器。后续前端修订沿用当前后端，不重新生成推送密钥。

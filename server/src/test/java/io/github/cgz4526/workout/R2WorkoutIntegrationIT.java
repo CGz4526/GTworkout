@@ -48,6 +48,45 @@ class R2WorkoutIntegrationIT extends PostgresTestBase {
     }
     WorkoutInput.Validated input(String text,UUID path) throws Exception { return WorkoutInput.read(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)),path); }
 
+    @Autowired LibraryCleanupService cleanup;
+    @Test void archiveKeepsHistoryAndSynchronizesTombstonesWithVersionProtection() throws Exception {
+        String user=account().id(),other=account().id(),ex=exercise(user); UUID session=id(),device=id(),child=id(),set=id();
+        service.save(user,input(body(session,device,ex,child,set,0,"ACTIVE"),null));
+        assertThatThrownBy(()->cleanup.archiveSession(user,session.toString(),1)).hasMessage("ACTIVE_SESSION_CANNOT_ARCHIVE");
+        service.save(user,input(body(session,device,ex,child,set,1,"COMPLETED"),session));
+        assertThatThrownBy(()->cleanup.archiveSession(user,session.toString(),1)).hasMessage("VERSION_CONFLICT");
+        assertThatThrownBy(()->cleanup.archiveSession(other,session.toString(),2)).hasMessage("SESSION_NOT_FOUND");
+        assertThat(cleanup.archiveSession(user,session.toString(),2).archived()).isTrue();
+        assertThat(cleanup.archiveSession(user,session.toString(),2).version()).isEqualTo(3);
+        assertThat(service.list(user,50,null).items()).anyMatch(v->v.archived());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM live_set WHERE session_id=?",Integer.class,session)).isEqualTo(1);
+        assertThatThrownBy(()->service.revise(user,input(body(session,device,ex,child,set,3,"COMPLETED"),session))).hasMessage("SESSION_ARCHIVED");
+    }
+    @Test void cleanupIsAtomicExactAndRetainsHistoricalForeignKeys() throws Exception {
+        String user=account().id(),ex=exercise(user); UUID session=id(),device=id(),child=id(),set=id();
+        service.save(user,input(body(session,device,ex,child,set,0,"COMPLETED"),null));
+        jdbc.update("UPDATE live_exercise SET body_part='未知' WHERE id=?::uuid",ex);
+        String duplicate=exercise(user),retained=exercise(user);
+        var preview=cleanup.preview(user);
+        assertThat(preview.unknown()).isEqualTo(1);assertThat(preview.duplicate()).isEqualTo(1);
+        assertThatThrownBy(()->cleanup.apply(user,"0".repeat(64))).hasMessage("CLEANUP_PLAN_CHANGED");
+        assertThat(cleanup.apply(user,preview.fingerprint()).total()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM live_exercise WHERE user_id=?::uuid",Integer.class,user)).isEqualTo(3);
+        assertThat(service.get(user,session.toString()).session().path("exercises").size()).isEqualTo(1);
+        service.revise(user,input(body(session,device,ex,child,set,1,"COMPLETED"),session));
+        assertThatThrownBy(()->service.save(user,input(body(id(),device,ex,id(),id(),0,"COMPLETED"),null))).hasMessage("EXERCISE_ARCHIVED");
+    }
+    @Test void cleanupRejectsActiveAndTemplateReferencesBeforeAnyArchive() throws Exception {
+        String user=account().id(),ex=exercise(user),unused=exercise(user);UUID session=id(),device=id();
+        jdbc.update("UPDATE live_exercise SET body_part='未知' WHERE user_id=?::uuid",user);
+        service.save(user,input(body(session,device,ex,id(),id(),0,"ACTIVE"),null));
+        assertThatThrownBy(()->cleanup.apply(user,cleanup.preview(user).fingerprint())).hasMessage("EXERCISE_STILL_REFERENCED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM live_exercise WHERE user_id=?::uuid AND archived",Integer.class,user)).isZero();
+        String second=account().id(),candidate=exercise(second);
+        jdbc.update("UPDATE live_exercise SET body_part='未知' WHERE id=?::uuid",candidate);
+        jdbc.update("INSERT INTO account_resource(user_id,kind,resource_key,document,version) VALUES (?::uuid,'TEMPLATE','test',?::jsonb,1)",second,"{\"items\":[{\"exerciseId\":\""+candidate+"\"}]}");
+        assertThatThrownBy(()->cleanup.apply(second,cleanup.preview(second).fingerprint())).hasMessage("EXERCISE_STILL_REFERENCED");
+    }
     @Test void storesRelationalRowsAndReplaysLostResponseAfterVersionChanged() throws Exception {
         String user=account().id(),ex=exercise(user); UUID session=id(),device=id(),child=id(),set=id();
         var create=input(body(session,device,ex,child,set,0,"ACTIVE"),null);
@@ -160,4 +199,27 @@ class R2WorkoutIntegrationIT extends PostgresTestBase {
         assertThat(request(peer,"/workout-sessions/"+s,"PUT",body(s,id(),ex,id(),id(),1,"COMPLETED"),csrf(peer),other.id()).statusCode()).isEqualTo(404);
         assertThat(request(peer,"/workout-sessions","POST",body(id(),id(),ex,id(),id(),0,"COMPLETED"),csrf(peer),other.id()).statusCode()).isEqualTo(422);
     }
+    @Test void revisesCompletedHistoryWithAccountVersionAndDeviceProtection() throws Exception {
+        String user=account().id(),ex=exercise(user);UUID s=id(),child=id(),set=id();
+        service.save(user,input(body(s,id(),ex,child,set,0,"COMPLETED"),null));
+        var revision=input(body(s,id(),ex,child,set,1,"COMPLETED"),s);
+        var saved=service.revise(user,revision);
+        assertThat(saved.path("version").asLong()).isEqualTo(2);
+        assertThat(saved.path("editorDeviceId").asString()).isEqualTo(revision.deviceId().toString());
+        assertThat(service.revise(user,revision)).isEqualTo(saved);
+        assertThatThrownBy(()->service.revise(user,input(body(s,id(),ex,child,set,1,"COMPLETED"),s))).hasMessage("VERSION_CONFLICT");
+        assertThatThrownBy(()->service.revise(account().id(),input(body(s,id(),ex,child,set,2,"COMPLETED"),s))).hasMessage("SESSION_NOT_FOUND");
+        UUID active=id();service.save(user,input(body(active,id(),ex,id(),id(),0,"ACTIVE"),null));
+        assertThatThrownBy(()->service.revise(user,input(body(active,id(),ex,id(),id(),1,"COMPLETED"),active))).hasMessage("SESSION_NOT_EDITABLE");
+    }
+    @Test void loginCookieAndDatabaseSessionPersistForThirtyDaysAndLogoutInvalidates() throws Exception {
+        var user=account();var client=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).build();
+        var login=request(client,"/auth/login","POST","username="+user.username()+"&password="+PASSWORD,csrf(client),null);
+        assertThat(login.statusCode()).isEqualTo(200);
+        assertThat(login.headers().allValues("set-cookie").toString()).contains("Max-Age=2592000","HttpOnly","SameSite=Lax");
+        assertThat(jdbc.queryForObject("SELECT max(max_inactive_interval) FROM spring_session",Integer.class)).isEqualTo(2592000);
+        assertThat(request(client,"/auth/logout","POST",null,csrf(client),null).statusCode()).isIn(200,204);
+        assertThat(request(client,"/workout-sessions","GET",null,null,user.id()).statusCode()).isEqualTo(401);
+    }
+
 }

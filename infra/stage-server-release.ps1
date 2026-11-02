@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param()
+param([switch]$AllowExistingProduction)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path $PSScriptRoot -Parent
@@ -38,8 +38,10 @@ if bash ./start-server.sh; then
 fi
 gzip -dc images.tar.gz | docker image load
 __IMAGE_CHECKS__
-test -z "$(docker ps -aq --filter label=com.docker.compose.project=workout-prod)"
-test -z "$(docker volume ls -q --filter label=com.docker.compose.project=workout-prod)"
+if [[ '__ALLOW_EXISTING__' != yes ]]; then
+  test -z "$(docker ps -aq --filter label=com.docker.compose.project=workout-prod)"
+  test -z "$(docker volume ls -q --filter label=com.docker.compose.project=workout-prod)"
+fi
 echo 'STAGED_ONLY_NO_APPLICATION_OR_DATABASE_STARTED'
 '@
 $imageChecks = foreach ($property in $manifest.imageIds.PSObject.Properties) {
@@ -47,6 +49,7 @@ $imageChecks = foreach ($property in $manifest.imageIds.PSObject.Properties) {
     'test "$(docker image inspect ''{0}'' --format ''{{{{.Id}}}}'')" = ''{1}''' -f $property.Name, $property.Value
 }
 $script = $script.Replace('__ARCHIVE_HASH__', $release.archiveSha256).Replace('__ARCHIVE__', $remoteArchive).Replace('__DIRECTORY__', $remoteDirectory).Replace('__IMAGE_CHECKS__', ($imageChecks -join "`n")).Replace("`r`n", "`n")
+$script = $script.Replace('__ALLOW_EXISTING__', $(if ($AllowExistingProduction) { 'yes' } else { 'no' }))
 $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($script))
 & ssh @options $destination "printf '%s' '$encoded' | base64 -d | bash -se" 2>&1 | Tee-Object -FilePath (Join-Path $release.directory 'server-stage.log')
 if ($LASTEXITCODE -ne 0) { throw 'Staging checks failed; evidence retained and no application start was requested.' }

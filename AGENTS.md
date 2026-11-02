@@ -1,5 +1,13 @@
 # Workout 项目协作规范
 
+## 2026-11-01 手机切页卡顿修复
+
+本批按用户反馈修正既有动效缺陷，不重设计页面：`useWorkspace.ts` 将只读 liveQuery 提升到 AccountProvider 共享，结果携带账号标识防止跨账号复用；不改缓存 schema、写入或同步。`motion.ts` 等待工作区就绪，仅对可见且尺寸受限的内容块入场，保持导航和 sticky 页头稳定。验证沿用合成环境，证据放 `.cache/ui-review/` 唯一批次。生产发布仍单独确认，本批尚未授权上线。
+
+## 2026-10-31 全站动效实施与发布授权
+
+用户已确认 `docs/app-motion-plan.md`：批准实施，验收后仅前端上线。`src/components/MotionLayer.tsx` 统一 Portal 弹层、原生模态框与退出保留；`src/lib/motion.ts` 管原生动画、导航/折叠过渡及嵌套滚动锁。不新增运行依赖，不改训练、保存、同步、推送或数据库语义。页面不以路径 key 重挂载；身份切换立即卸载旧内容。隔离合成验收与截图沿用 `.cache/ui-review/app-motion-20261031/`；生产发布前备份，仅升级 Web，保留 server/db、密钥、历史和旧版本，不自动清理。
+
 ## 项目定位与当前状态
 
 - 新阶段入口：`docs/server-managed-training-plan.md`；用户已要求推进实现，并单独批准隔离测试库新增表与独立账号缓存。首版交接见 `docs/training-v1-handoff.md`，不把剩余设计视为已实现；当前运行库、旧WorkoutDB及正式发布仍不在本轮切换范围。
@@ -23,6 +31,12 @@
 
 ## 必须单独确认的操作
 
+- 2026-10-30用户确认personal-usage-polish-plan.md五项并批准隔离验证后上线：类型标签、30天持久登录、历史修订/详情、轻动效及月历状态。复用V1–V6不新增schema，不改密码或模型密钥；shared/SessionCookieConfiguration.java配置现有会话Cookie；workouts/历史修订复用training_mutation事务与版本校验；src/lib/calendarDays.ts维护纯日期分类，账号缓存新增JSON属性不升级schema。测试/截图沿用独立合成环境与忽略目录，不改真实历史作为验收。
+
+- 2026-10-29用户单独批准unified-account-resources.md中的V6账号资料表、账号缓存v2及资源队列，隔离验证后更新120.48.174.63生产与网站，并补充导入指定旧备份的7个模板/31条体重，冲突不覆盖。照片附件不在本次V6内。workouts/AccountResourceService、AccountResourceController保存账号资料实现；src/data/accountResources.ts保存账号资料缓存/队列，无自动认领旧库。
+
+- 2026-10-29用户确认正式域名为gtworkout.top、备案号京ICP备2026044533号-2，并批准本次120.48.174.63服务器workout-prod新库V1–V5初始化、生成并保护数据库密码、可信HTTPS证书签发安装及必要官方证书工具/续期配置和公开启动。不改本机库、不导入旧数据、不启用真实模型；生产密码仅服务器root可读文件，禁止.env与回显。服务器部署运行脚本和证书续期钩子沿用infra目录，部署证据沿用.cache/server-release唯一版本目录；不得删除已有卷或版本。
+
 - 2026-10-19用户单独批准：将训练五表整理为Flyway V5并在隔离PostgreSQL验证；服务器执行仍需另确认。V1–V4不变，隔离验收和手机预览改用正式迁移，不再重复手动加载审阅SQL。此后发布包携带V5，未经服务器迁移批准不得启动该包的后端，即使训练写开关关闭也会触发Flyway。
 
 - 删除文件、目录或 Git 历史。
@@ -34,6 +48,8 @@
 - 方案批准不自动替代上述操作的具体批准。先提供可审阅的设计与影响范围，再请求对应操作授权。
 
 ## 目录与命名
+
+- 2026-10-29用户批准统一账号改造并精简趋势。src/data/accountContext.ts定义全站身份/同步上下文，src/components/AccountProvider.tsx管理身份生命周期及后台同步，AccountControls.tsx管理“我的”登录。所有普通训练入口逐步接入现有账号仓储；旧WorkoutDB只保留兼容/导出，不覆盖。趋势只保留月历、六周频率、体重主视图及折叠分析，不改统计口径。新增模板/体重/附件服务端结构另行审阅和批准，不因前端改造自动迁移或公开发布。
 
 - 2026-10-21用户明确要求将本机工程上传为独立GitHub仓库`CGz4526/GTworkout`，保留原`workout`纯前端仓库不动。本次范围为源码审阅、本地Git初始化与提交、创建新仓库及首次推送；不部署站点，不执行数据库迁移，不修改CI/CD或凭据。发布排除缓存、工具、依赖、构建产物、真实备份及密钥；上传审阅和脱敏证据放`.cache/github-publication/<唯一批次>/`，不自动清理。GitHub登录由用户在官方交互中完成，不在聊天或文件中收集token。
 
@@ -146,3 +162,187 @@
 - 浏览器验收只通过获准的页面操作；.cache/browser-acceptance/ 保存合成上传夹具和带批次前缀的页面截图，禁止复制真实备份、记录凭据或读取浏览器 profile。允许创建一套专用合成云账号/备份，保留测试数据并记录占用，不自动删除或导入本地历史；未获得新预算前不创建付费 Agent 任务。
 - BrowserAcceptanceEnvironment 是显式启动的测试环境，不随 verify 自动运行：仅使用独立 Testcontainers PostgreSQL、当前 dist、回环随机端口和唯一会话 Cookie，ModelGateway 固定为 SCRIPTED_NO_REAL_MODEL。临时 HTTP 入口只代理本次 Java 服务，禁止代理当前项目服务；可通过标准输入暂停/恢复自身入口以验收站点不可达时的 PWA。只回收自身进程/容器，不增加生产配置、隐藏测试接口或真实模型请求。元信息与合成页面证据写 .cache/browser-acceptance/ 唯一批次；浏览器数据仅用 UI 新增，不覆盖既有 origin 数据。
 - .cache/delivery/ 保存本机源码交付快照、SHA-256 清单和脱敏验收汇总；压缩包只包含明确允许的源码/公开资源/构建配置/文档，不包含 .env、.claude、.cache、数据库归档、浏览器备份、node_modules 或私有模型报告。版本以带唯一批次的快照及摘要标识，不自动 Git 提交、推送或公开发布；归档清理需确认。
+
+## 2026-10-30 视觉系统第二轮设计准备
+
+用户要求调研uipro-cli与React Bits并优化整体UI。本轮先制作docs/visual-refresh-plan.md与已授权visualizations目录中的独立交互原型，确认后才改正式页面和生产。`.cache/ui-review/visual-refresh-20261030/`保存官方上游设计检索脚本/CSV、版本信息、检索输出及原型截图；上游文件只作为审阅后的设计参考，不安装全局CLI、不覆盖已有技能或项目配置，不传入真实数据，清理需确认。原型只含合成训练与内存状态，不连接账号、API、IndexedDB或生产站点。图标采用统一SVG视觉规范，优先选取Phosphor Duotone并保留MIT许可，第三方组件若落地须审阅源码、许可与依赖后再选用。
+
+### 2026-10-30 浅蓝主题实施确认
+用户确认保留原型布局，主色改浅蓝；历史力量/有氧分别使用重点色完整边框，休息中性。本轮授权覆盖本机正式表现层，未授权生产发布。src/components/AppIcon.tsx集中选定Phosphor Duotone内嵌SVG，不增加依赖；docs/phosphor-icons-license.md保留MIT许可。样式在现有规则内整理，复用共享令牌，不改数据/接口/统计/同步及训练控制逻辑。隔离合成环境验证，不操作用户正在训练页面。
+
+### 2026-10-30 浅蓝主题上线批准
+用户明确要求“可以的，上线吧”，批准已验收浅蓝前端发布到gtworkout.top。本次使用独立Web修订包，升级前备份，仅重建workout-prod的web服务并保留旧镜像；不重建server/db、不迁移schema、不改密码或模型配置。发布证据沿用.cache/server-release/，不清理原版本和数据。
+
+### 2026-10-30 训练录入与休息缺陷修复
+用户要求修复离开训练页后休息浮层丢失、完成勾选叠加方形底，以及加组时选择继承上一组或输入新重量。src/components/OngoingRest.tsx在普通导航页展示原设备进行中训练的本机休息；accountTraining.ts保留云刷新未携带的休息结束时间，复用现有meta表按weight-origins:<sessionId>记录组重量来源（自动/手动/独立空白），不新增schema、不改变备份格式或服务端字段。workoutEntry.ts增加带来源的纯函数，旧未知来源重量按手动保护；新增组可继承最近上一组或独立输入，完成/手动组不自动覆盖。测试仅独立合成环境，本次修复未包含生产发布授权。
+
+### 2026-10-31 用户改动审阅与发布
+用户要求检查其最新代码并上线，授权修正审阅发现的问题后发布兼容Web更新。`.cache/review/<唯一批次>/`保存改动前指定源码快照及脱敏检查结果，不复制凭据/真实数据，不自动清理。历史自动保存继续使用版本/修订保护，不允许取最新版本号盲写；保存串行化并保留最后草稿，身份切换后不补写旧账号。继续历史训练以新ID复制为新训练，原完成记录不变；不以本机ACTIVE覆盖云端COMPLETED，不新增schema。生产仍只更新Web，发布前备份、保留旧版本和server/db容器；数据库、凭据及系统配置变更不在本次范围。
+
+### 2026-10-31 手机趋势与手臂模板优化
+本批修改月历边框/今日标识与训练频率图专用配色，不改统计语义。accountResources.ts新增显式合并二头训练/三头训练操作，使用现有资源与队列事务，新建手臂训练并归档原模板（保留完整内容）；账号已存在同名手臂模板或资源冲突时拒绝覆盖，不自动执行或修改旧WorkoutDB，不新增schema。Templates页提供合并入口，合成验收沿用忽略目录；生产发布需对应授权。
+
+用户后续明确批准本批上线并合并账号模板；仅升级gtworkout.top前端，备份并保留旧Web镜像，server/db不重建。通过现有账号模板编辑/资源同步合并与归档，不直接SQL修改、不迁移schema、不改训练历史。
+
+### 2026-10-31 历史编辑与按部位选动作
+用户要求优化历史编辑字体/表单与编辑、训练中的按部位添加动作。src/components/ExercisePicker.tsx集中账号动作库的部位筛选/搜索/选择弹层，src/lib/exerciseSelection.ts定义动态部位、稳定排序和过滤纯函数，保留自定义部位与训练自建动作能力。AccountSessionDetail.tsx添加/替换只在明确选择后修改，取消不写；保留自动保存/版本保护与既有组字段。历史编辑样式限.record-detail，沿用主题令牌，无schema/统计/同步改动。合成截图与验证沿用.cache/ui-review/，生产发布仍单独确认。
+
+用户后续明确批准本批历史编辑/分类选择器上线gtworkout.top；发布前备份，仅Web更新并保留旧镜像，server/db不重建、不修改训练数据。
+
+### 2026-10-31 全站紧凑编辑系统方案阶段
+用户要求全面优化编辑页面、强化力量月历与力量/有氧历史完整边框并补上线指导。本轮先提供docs/compact-editor-plan.md、docs/deployment-quickstart.md和既有visualizations目录内compact-editors.html合成原型，确认后再实施正式React。参考已审阅UI UX Pro Max检索数据及官方规范，不安装全局依赖，不改系统配置；截图沿用.cache/ui-review/compact-editors-20261031/，不自动清理。拟新增src/components/FormControls.tsx复用紧凑字段/数字步进样式（实施后才创建），不改变输入校验、队列、schema、统计或用户配置。上线指南供后续agent复用已有pwsh及Web修订流程，不能作为生产发布授权。
+
+用户已确认全站紧凑编辑方案并明确“可以，上线吧”。训练概览保留原底色，仅加重力量边框/数字，有氧在相同基础上叠加左上角标记；不使用实心蓝底或独立紫色日历风格。批准验证后仅Web发布，备份并保留旧版本，不迁移schema、不重建server/db、不改真实训练。
+
+### 2026-10-31 历史新增组完成状态
+用户要求历史编辑新添组默认已完成。accountTraining.ts历史修订入口按已存在的稳定组ID区分新旧，仅新组默认completed=true；原未完成/已完成组均保留，训练进行中的新增组仍未完成。无schema、备份或历史批量迁移，测试使用隔离合成记录，公开发布另确认。
+
+用户后续单独批准本批历史新增组默认完成修复上线，仅备份后更新Web，不迁移schema、不改既有组状态，不重建server/db。
+
+### 2026-10-31 逐组切换热身标记
+用户要求用组号flag切换正式/热身，取消单独热身增删入口。workoutEntry.ts新增纯切换函数，仅改warmup，不改稳定ID、顺序、重量/次数/RPE/完成状态；普通追加不重排中间热身组。ActiveWorkout和历史编辑使用统一按钮，通用增删覆盖两类组，兼容旧详情同步适配。模板页移除独立热身步进器，保留原warmupSets配置及摘要，实际组类型在训练内切换；不新增模板任意逐组字段，不改schema或统计定义。测试仅隔离合成记录，发布仍另确认。
+
+用户后续单独批准组号切换热身/正式及移除独立热身增删的前端上线；仅备份后更新Web，保留旧版本及server/db，不改变已有模板配置或schema。
+
+### 2026-10-31 一键加组
+用户要求继续简化训练加组，覆盖此前“加组先询问继承或新重量”的交互：ActiveWorkout普通加组直接调用既有appendWorkoutSet继承实际上一组重量/次数，记录auto重量来源，不弹确认或自动打开输入器；修改重量仍点数值。保留组号热身切换，训练新增组未完成，历史新增组已完成规则不变。只移除组件内弹窗代码，不删除文件、不改schema，验证隔离合成环境，发布另确认。
+
+用户后续单独批准一键加组前端上线，备份后仅更新Web并保留旧版本，server/db和已有训练数据不变；静态合成原型同步移除旧热身增删/加组提示，避免与正式交互混淆。
+
+### 2026-10-31 历史归档与动作库清理设计
+用户要求修复左右滑删除、清理未知/精确同名动作、去除加减按钮套框和首页部位图标。docs/contracts/library-cleanup-archive-review.md为V7归档设计审阅入口；审批前不放Flyway/不执行变更。拟在workouts/增加LibraryCleanupService处理账号级预览/原子归档，历史/动作归档保留记录与外键，API鉴权/version校验；src/data/accountArchive.ts保存正常API归档请求，src/lib/templateBodyPart.ts统一模板图标规则。审计只读、只当前账号必要元信息，忽略证据沿用.cache/review/；数据/生产变更仍需具体批准。
+
+用户已单独批准审阅稿V7、隔离验证后更新正式后端/前端及账号39项归档清理，保留外键/历史，不自动改模板；实际数量/引用变化即停止清理。允许V7正式迁移，db容器与卷保持，发布前备份。
+
+
+### 2026-10-31 V7归档上线与清理完成
+
+用户已明确批准V7、验证后生产server/web更新及39条账号动作归档。V7只新增live_session/live_exercise.archived，列表接口保留归档标记供缓存同步；src/data/accountArchive.ts在线确认版本后归档，未同步草稿标冲突并保留，不能用旧响应复活。LibraryCleanupService按账号锁/指纹/模板及ACTIVE引用检查原子执行；历史引用保持可读，既有历史动作可原位修订，新训练禁止引用已归档动作。正式c581df32已上线，db容器不重建；用户动作物理141项、归档39项、可用102项，模板与训练历史未改。后续清理仍需具体授权，不在登录或启动时自动执行。
+
+
+### 2026-10-31 精简模板预览
+用户要求预设模板预览不再调节组数/次数。TemplateDetail仅保留动作增删排序、休息配置及开始入口，概览仅显示动作数；保留原defaultSets/defaultReps/warmupSets配置，训练展开及训练内组数/次数编辑不变。不迁移数据，生产发布另行确认。
+
+用户后续明确批准精简模板预览上线；已备份后仅Web更新为76b9a4e2，server/db容器、schema及现有记录保持。
+
+
+### 2026-10-31 数字编辑滚动与逐组删除
+NumberWheel在面板生命周期锁定body并恢复原滚动位置，输入聚焦preventScroll；ActiveWorkout逐组提供删除按钮，复用既有确认和稳定ID删除，保留至少一组，不改schema和数据格式。生产发布另确认。
+
+
+### 2026-10-31 训练动作空组入口
+训练页各动作录入区域常驻展开，避免聚焦索引或折叠状态隐藏添加组按钮；零组动作显示添加引导，不判定已完成。沿用appendWorkoutSet对空数组的支持，不自动补写历史/模板/正在训练的数据，不改schema。
+
+用户明确批准上述滚动/删除组/常驻录入区域修复上线；隔离验收后仅Web更新9d56bc81，备份并保留server/db及旧镜像，不迁移schema。
+
+
+### 2026-10-31 有氧重点色调整
+用户要求有氧与力量更易区分。共享color-aerobic采用日间深暖橙/夜间亮橙，与频率图有氧色统一；月历保持已有底色和角标形状，历史保留完整边框，不改统计或数据。生产发布另确认。
+
+用户明确批准有氧暖橙色上线；已备份后仅Web发布ef38d925，保留旧版本及server/db，不修改数据。
+
+
+### 2026-10-31 动作默认热身及休息入场
+新模板训练按动作名深蹲/硬拉/卧推（含常见英文名）配置1热身组，其余0；不重写模板存储或已展开训练。templateWorkout导出defaultWarmupSets，新动作缺省跟随规则，显式配置兼容。休息卡片用CSS短距离上浮/淡入/轻回弹并尊重reduced-motion，参考React Bits Animated Content，不加依赖。生产发布另确认。
+
+用户批准默认热身与休息动效上线；验证后备份仅Web发布48ec9a72，不修改已有训练或模板存储。用户希望后续生产发布确认优先使用当前对话的交互提示框；工具可用时采用异步提问工具，仍需具体批准，不将偏好视为自动授权。
+
+
+### 2026-10-31 iPhone后台休息推送设计
+用户允许开始优化，先审阅docs/contracts/rest-push-review.md。拟新增restpush/后端模块及src/api/restPush.ts、src/components/RestPushControls.tsx、public/rest-push-worker.js，批准后创建；订阅/定时任务新增schema、VAPID密钥与生产发布分别按具体批准范围执行。禁止订阅endpoint、认证密钥进日志/备份导出或公开资源；推送正文仅通用休息提醒。证据沿用.cache/review/rest-push-唯一批次，合成订阅和模拟投递，不记录真实设备订阅。
+
+用户已具体批准rest-push-review.md的V8两表、隔离验证后正式迁移、服务器生成保护VAPID密钥与运行时注入、通用外部推送、验证后server/web发布。允许新增restpush后端目录及同名测试，其他目录沿既有规范；不删除旧数据或修改已有迁移。
+
+推送部署新增infra/prepare-rest-push-server.sh生成/校验已批准的服务器专用P-256密钥文件，infra/load-rest-push-server.sh只在进程中加载；包内只有脚本，密钥仅服务器/opt/workout/config，禁止复制到本机证据或发布包。对应测试restpush/按同名规范，纯Worker/客户端检查tests/contracts/check-rest-push.mjs。
+
+后台休息推送已按批准上线c74a39de，后端镜像0b6f7e29、正式V8，db容器不重建；VAPID仅服务器root/0600，禁止后续Web-only更新重建server或覆盖key。真实iPhone权限由用户操作，实收/锁屏验收待用户回执，不能以模拟结果冒充。
+
+
+### 2026-10-31 休息通知去重
+用户iPhone确认可收到测试和锁屏提醒，但重复两条同名通知。页面在确认远端已安排同一结束时间后不再另发系统通知，保留前台声音及安排失败的本机提醒；自然到点只清理本机休息，不取消待投递服务端任务。Worker串行处理，并以提醒id/version在独立Cache API缓存去重，缓存只存有效期不存订阅或训练内容；无schema更改。公开更新另确认。
+
+用户明确批准通知去重前端/Worker上线；已备份仅Web更新71a9d6f3，server/db、V8及推送密钥保持。iPhone重复通知修复待用户更新后回执。
+
+
+### 2026-10-31 全站动效方案
+用户确认重复通知已修复，停止该问题排查。全站导航/弹层动效属于多页面改造，先审阅docs/app-motion-plan.md及既有visualizations目录内app-motion-preview.html合成原型，确认后实施。拟src/components/MotionLayer.tsx集中弹层presence/Portal与路由入场控制，src/lib/motion.ts维护时长/曲线/减少动效规则；不改数据、接口、统计或训练保存。证据沿用.cache/ui-review/app-motion-20261031/，合成数据，不读取API/账号/IndexedDB；不自动清理。新增运行依赖或生产部署需具体说明/批准。
+
+
+### 2026-10-31 全站动效发布完成
+
+用户批准实施及验收后仅前端上线，已发布 `training-v1-20261031-b497f8e5`。MotionLayer/MotionDialog 使用 body Portal 和原生顶层，退出保留与嵌套滚动锁集中管理；页面不按路径 key 重挂载，身份切换立即卸载旧弹层。MotionInline 可对账号结果清除采用即时移除；原生 details 过渡由 motion.ts 管理。`tests/contracts/check-motion.mjs` 验证减少动态效果/取消清理/滚动锁；证据沿用忽略目录。仅 Web 更新，server/db 与 V8 不变，不因本批授权执行后续生产发布。
+
+
+### 2026-11-02 A「训练驾驶舱」前端重写
+
+用户明确“开始实现”后，按 `docs/cockpit-rewrite-plan.md` 从零重写表现层。范围：仅前端页面、样式与共享组件；不改数据 schema、同步协议、统计口径、用户数据或生产。工作区已有 v2 B1–B3 表现层被覆盖，`src/data`、`src/sync`、`src/db`、`src/api` 的保存/队列/身份隔离保持；旧文件不删除。React Bits 五项按 B 类参考效果自实现，不新增 motion/gsap/Hugeicons，不复制官方源码。趋势主图改为“当月日期 × 力训/有氧/休息”三行，不显示部位；休息只认显式 REST，未来日期不计。证据与快照在 `.cache/ui-review/a-cockpit-20261102/`（`source-before`、`source-before-b1`、原型与真实截图），忽略目录不自动清理。生产发布、迁移、删除仍需单独授权。
+
+
+### 2026-11-02 B2 训练驾驶舱
+
+`ActiveWorkout` 表现层替换为 A 驾驶舱：顶栏本周天数/组进度/计时、动作切换条、当前动作与上次成绩、大号重量/次数、RPE/热身、组轨道、Spring Check（`SetCheck`）、休息条（`RestPanel`），底部唯一主操作“完成本组/结束休息/结束训练/取消完成/加一组”。动作添加、替换、移除、排序、备注、结束与放弃保留；排序面板复用既有 Pointer/方向键逻辑。`OngoingRest` 改为紧凑全局休息条，并通过 `has-rest` 让页面主操作上移，避免遮挡。总结页去掉旧品牌头，补“查看历史记录”。修正 `startTraining` 覆盖模板显式 `warmupSets` 的问题；账号模式不足 1 分钟训练先显示“未记录”说明页，离开时再取消空训练，避免父级 gate 先卸载。不新增依赖、不改 schema/同步/统计。证据：`docs/delivery/2026-11-02-03-cockpit-b2.md`、`.cache/ui-review/a-cockpit-20261102/b2-shots/`。生产发布另确认。
+
+
+### 2026-11-02 B3 紧凑历史与类型趋势
+
+历史改为 `PageHead` + 本周读数/周条 + `Segmented` 类型过滤 + 日期 Sheet + 按日分组的三行卡片（标题+菜单 / 时长+起止 / 体重+饮食），力量完整粉边、有氧完整紫边、休息中性；`SwipeRecord` 抽出既有阈值逻辑并补拖动后抑制点击，菜单与滑动手势并存，删除二次确认。趋势主图按 `src/lib/trendBitmap.ts` 的自然周/自然月/近3月生成“日期 × 力训/有氧/休息”三行点阵，不显示部位；同日可双亮、训练天数按日去重、只认显式 REST、未来淡化；四态月历折叠保留，六周频率/体重/更多分析保留。范围上采用默认拆分：主图自然周期，体重/容量/部位继续滚动 cutoff，并在体重区标注；未改统计语义。体重底部主操作通过 `WeightSheet` 的 `showRow/requestOpen` 打开既有表单。新增 `Segmented`、`BitmapGrid`、`SwipeRecord`、`check-trend-bitmap`。不新增依赖、不改 schema/同步。证据：`docs/delivery/2026-11-02-04-cockpit-b3.md`、`.cache/ui-review/a-cockpit-20261102/b3-shots/`。生产发布另确认。
+
+
+### 2026-11-02 B4 模板/动作库/我的/补录
+
+`Templates` 改为 A 列表 + `SheetFrame` 新建/改名，保留合并手臂、批量工作组、删除确认和模板详情全部编辑/排序/开始逻辑；`TemplateDetail` 换 PageHead + 返回，固定开始条保留。`Exercises` 改为 A 搜索/横向部位 rail/动作列表 + `SheetFrame` 新增编辑，动态部位、归档与引用拒绝逻辑不变。`Settings` 重排为账号卡、模板/动作库入口、后台提醒卡、数据卡（导入/云备份/旧设备）、备案号与唯一底部主操作；`AccountControls`、`RestPushControls`、`TrainingImportPanel` 只换 A 外壳，登录/退出、推送状态/开关/测试、导入预览/确认/上传/提交与导出逻辑保留。`AddSession` 换 PageHead + `Segmented` 力量/有氧 + `ThumbDock` 唯一保存，保存与动作选择逻辑不变；`PreWorkout` 也换 PageHead/ThumbDock 外壳，动作与启动逻辑保留。`PageHead` 增加可选返回。`/cloud`、CoachPanel 仍只保留入口（Q6）；详情照片/训练体重仍为 Q3。未改 schema、同步、统计、队列或推送协议。证据：`docs/delivery/2026-11-02-05-cockpit-b4.md`、`.cache/ui-review/a-cockpit-20261102/b4-shots/`。生产发布另确认。
+
+
+### 2026-11-02 B5 全链路、性能与收尾
+
+对 11 个路由（今日/历史/趋势/模板/模板详情/动作库/我的/补录/自由训练/云服务/账号详情）完成 390/320 × 深/浅真实截图，全部无横向溢出；长模板名/长标题省略，PreWorkout/AddSession 空态可见。`Network.emulateNetworkConditions` 实测离线缓存与待同步：体重 72.4→73.2 离线保存显示“待同步 1”，恢复网络回到“已同步”。reduced-motion 下 Segmented/Swipe 过渡即时。CPU 1×/4×/6× 记录 `/history` 首屏 132/147/186ms、筛选点击 7.0/21.6/17.3ms、0 longtask；仅本机合成数据，不作生产承诺。`docs/frontend-feature-parity.md` 已更新 A 状态与未迁移页；旧组件 `CheckButton/DailyWeight/ModeRail` 无 import，`SessionDetail.tsx` 未路由，删除仍需单独批准，本批未删。保存失败（非离线）、同步冲突、身份切换、软键盘/安全区、PWA 安装态与 iOS 实机未在 B5 重跑；Cloud/Coach/详情仍为 Q6/Q3。未改 schema/统计/同步/数据。证据：`docs/delivery/2026-11-02-06-cockpit-b5.md`、`docs/verification/2026-11-02-cockpit-b5.md`、`.cache/ui-review/a-cockpit-20261102/b5-shots/`。生产发布另确认。
+
+
+### 2026-11-02 A 驾驶舱前端生产发布
+
+用户明确“允许发布”后，按发布旁路仅更新 Web：`training-v1-20261102-211f0df8`（上一版 `training-v1-20261102-7a58c611`）。`prepare-web-revision.ps1` 沿用已校验 server/db 基线镜像，`check-server-package.ps1` 30 项通过，`stage-server-release.ps1 -AllowExistingProduction` 仅暂存；服务器 `approved-web-update.sh` 先做数据库逻辑备份 `/opt/workout/backups/20261102T023137Z-3kaTOTbW`，再仅 `up -d --no-deps web`，验证 server/db 容器与镜像不变、web healthy 后写入新 active-release。线上 JS `index-DTUwL6rq.js`/CSS `index-C3iM5J6o.css` 与本地 dist 哈希一致，`/`、`/history`、`/stats`、`/templates`、`/settings`、manifest、sw、资源均 200，sw 含新 JS。未迁移 schema、未重建 server/db、未调用真实模型、未清理旧版本、未 Git commit/push。回滚只切换 web；旧 release 与镜像保留。证据：`docs/delivery/2026-11-02-07-cockpit-a-web-release.md`、`docs/verification/2026-11-02-cockpit-a-web-release.md`、`.cache/server-release/training-v1-20261102-211f0df8/`。PWA/iOS 实机仍需用户实际打开确认。
+
+
+### 2026-11-02 训练日历有氧标记热修
+
+用户反馈 10/22、10/23 有有氧但四态日历未标记。检查发现日历仅读 `session.aerobic`，而历史/趋势主图优先 `trainingType`；旧缓存/导入可能出现 `trainingType=AEROBIC` 但 `aerobic=false`。新增 `sessionMarkerKind`（显式类型优先，旧 `aerobic`/无开始时间休息启发式回退），日历改用本地日期键；有氧汇总、力量容量、部位和六周频率同步使用该分类。新增 calendar 5 项与 frequency 显式类型回归；合成 10/22（力量+有氧）、10/23（有氧）实测四态日历显示 mixed/aerobic 角标。已以 Web-only `training-v1-20261102-d2933702` 发布（上一版 `211f0df8`），备份 `/opt/workout/backups/20261102T025148Z-Rsp1pepk`；线上 JS `index-Aru5oFfv.js` 与本地 dist 哈希一致，server/db 未变。证据：`docs/delivery/2026-11-02-08-calendar-aerobic-hotfix.md`、`docs/verification/2026-11-02-calendar-aerobic-hotfix.md`、`.cache/ui-review/a-cockpit-20261102/calendar-fix/`。
+
+
+### 2026-11-02 趋势默认与「我的」简化
+
+用户要求趋势默认三月、训练日历与更多分析默认展开；六周柱状图按休息→有氧→力训→both 由浅到深；我的数据区只留导出/导入，账号有网自动上传。`Stats` 默认 `3m`，两个 details 加 `open`；`trainingFrequency` 增加 restDays（只计无训练的显式休息日），频率图新增休息堆叠段并统一“仅力训/力训+有氧”文案，颜色 `#eadcf4→#cda6ee→#d76ac9→#7a1f72`；每周明细加休息列。`Settings` 删除云备份/旧设备/旧数据入口与底部重复 dock，仅保留数据卡导出、导入和“有网自动上传”说明。已以 Web-only `training-v1-20261102-375c7ada` 发布（中间 `40eccd1d` 已被替代），备份 `/opt/workout/backups/20261102T031107Z-fwBmLDao`；JS `index-CNo4556m.js`。证据：`docs/delivery/2026-11-02-09-trend-settings-adjust.md`、`docs/verification/2026-11-02-trend-settings-adjust.md`、`.cache/ui-review/a-cockpit-20261102/trend-settings/`。
+
+
+### 2026-11-02 训练日历同日有氧角标修复上线
+
+用户反馈四态日历仍有大量有氧记录缺角标。根因：同日“力量+有氧”的格子是 `calendar-mixed`，会渲染 `calendar-mixed-mark`，但该 class 从未在 `src/index.css` 定义样式，元素是 0×0 隐形 span——纯有氧日有角标，同日双类型日只剩力量边框。新增 `calendarMarks(status)` 与 `CALENDAR_MARK_CLASS`：有氧日始终先画左上角有氧三角，同日再补右下角力量三角；`Stats` 按月历角标渲染并补图例，CSS 增加 `calendar-mixed-strength-mark` 与图例色块；`check-calendar-days.mjs` 增加 6 项“角标必须在样式表里可见”的断言。未改分类/统计口径、schema、同步或已有数据。合成账号 390/320、深/浅色实测 10/22（双角标）、10/23 与旧记录（单个有氧角标）、休息日正常，无溢出与报错。已以 Web-only `training-v1-20261102-42bb5205` 发布（上一版 `375c7ada`），备份 `/opt/workout/backups/20261102T034331Z-r6rHBRHL`；线上 JS `index-CglEhBNO.js`/CSS `index-BUN04OOG.css` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。证据：`docs/delivery/2026-11-02-10-calendar-mixed-badge.md`、`.cache/ui-review/a-cockpit-20261102/calendar-mixed/`、`.cache/server-release/training-v1-20261102-42bb5205/`。
+
+
+### 2026-11-02 趋势周/月/三月翻页
+
+用户要求趋势的 1周/1月能像训练日历一样左右回看历史周期。`trendBitmap.buildTrend` 增加 `offset` 参数（周按自然周、月按自然月、3月按三个月块往回），并返回 `period {label,current}`：当前周期沿用本周/本月/近3月，历史周期显示 `10/26–11/1`、`10月`、`6月–8月`，跨年补年份。`Stats` 增加 `periodOffset` 状态与周期头（‹ 周期 ›，当前周期禁用右箭头，点标签回当前），主数字标签与日期选择器范围跟随周期；翻页后默认选中该周期最近有记录的日子。六周频率、体重、容量、部位仍用原滚动 cutoff，统计口径未变。`check-trend-bitmap` 增加翻页/跨年断言。合成账号 390/320、深/浅色实测 1周→10/26–11/1（3 天）、1月→10月（4 天）、3月→6–8月（7/10）均正常，无溢出与报错。用户批准后已以 Web-only `training-v1-20261102-5fa0da41` 发布（上一版 `42bb5205`），备份 `/opt/workout/backups/20261102T035919Z-1hCokfqc`；线上 JS `index-Bw_Qv0rU.js`/CSS `index-DVGiQKJv.css` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。证据：`docs/delivery/2026-11-02-11-trend-period-paging.md`、`.cache/ui-review/a-cockpit-20261102/trend-period/`、`.cache/server-release/training-v1-20261102-5fa0da41/`。
+
+
+### 2026-11-02 动作库按使用频次排序
+
+用户要求动作库（全部与按部位）和训练中选动作按过往训练频次排序，最常用的排最前。`exerciseSelection.ts` 新增 `exerciseUsage`（按“出现在一场已完成、非休息训练”计 1 次，同场去重，按 id 与名称双索引兼容旧记录）、`usageOf`、`compareByUsage`、`sortExercisesByUsage`，`selectExercises` 增加可选 usage 参数（不传时仍按名称）。`Exercises` 列表与 `ExercisePicker`（训练添加/替换、模板、补录、历史编辑）共用同一套排序，有历史时显示「常用优先」；模板内动作顺序不变。`check-exercise-selection` 增加频次/去重/未完成排除/旧记录按名命中断言。合成账号 390/320 实测：全部为卧推→深蹲→引体向上，胸部为杠铃卧推→上斜哑铃卧推→哑铃卧推，选择器与动作库顺序一致，无溢出与报错。用户批准后已以 Web-only `training-v1-20261102-b04f7043` 发布（上一版 `5fa0da41`），备份 `/opt/workout/backups/20261102T041359Z-VW2Xudqq`；线上 JS `index-DpQuqFs7.js`/CSS `index-DVGiQKJv.css` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8（部署当下 `/`、`/history`、`/stats` 探测赶上容器重建窗口返回 000，重试后均 200）。证据：`docs/delivery/2026-11-02-12-exercise-usage-order.md`、`.cache/ui-review/a-cockpit-20261102/exercise-usage/`、`.cache/server-release/training-v1-20261102-b04f7043/`。
+
+
+### 2026-11-02 历史周条翻页与首页有氧入口
+
+用户要求历史顶部七天条能左右翻看历史周；首页要能直接选有氧（跑步/游泳/羽毛球/爬楼梯/爬坡），且做有氧常不开计时、要能存 1 分钟以内的记录。`week.ts` 的 `currentWeek`/`weekTraining` 增加 `weekOffset` 并返回 `label`/`current`；`WeekStrip` 增加可选翻页头（当前周禁用右箭头、点标签回本周），`History` 顶部数字与文案跟随所看周，列表仍不自动按周过滤。`Home` 新增有氧卡片区，点开可选「现在开始计时」或「记录这次有氧」；`AddSession` 支持 `?aerobic=1&name=` 预填有氧表单。有氧短记录本就豁免 `isTooShortToRecord`，本批补 `check-session-gate.mjs` 与端到端验证（0.5 分钟保存为 30 秒），`ActiveWorkout` 账号模式结束页明确提示同步后可在历史改时长。`check-week-summary` 增加翻页断言。合成账号 390/320 实测翻页、有氧入口与短记录入库正常，无溢出与报错。用户批准后已以 Web-only `training-v1-20261102-22214334` 发布（上一版 `b04f7043`），备份 `/opt/workout/backups/20261102T055838Z-VWHg7wHD`；线上 JS `index-cFfSsfSD.js`/CSS `index-BIO2iIOT.css` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。证据：`docs/delivery/2026-11-02-13-history-week-aerobic.md`、`.cache/ui-review/a-cockpit-20261102/history-week-aerobic/`、`.cache/server-release/training-v1-20261102-22214334/`。
+
+
+### 2026-11-02 iPhone 数字键盘
+
+用户反馈 iPhone 上输重量/次数弹全键盘。原因是 `NumberWheel` 键盘模式用 `type=number` 且在 `useEffect` 里程序聚焦——iOS 只在用户手势内按 `inputmode` 选键盘，提交后再聚焦容易落成字母键盘。改为 `type="text"` + `inputMode`（重量/RPE `decimal`、次数/组间歇 `numeric`）+ `pattern` + `enterKeyHint`，输入即时过滤字母与多余小数点，聚焦改 `useLayoutEffect` 留在同一手势内；历史编辑与补录的数字框补显式 `inputMode`。未改数据字段、校验或保存逻辑。build/lint、19 项契约与合成页面属性/录入验收通过（`type=text`、`inputmode` 正确、`62.5` 与 `10` 正常落库）。用户批准后已以 Web-only `training-v1-20261102-0992efea` 发布（上一版 `22214334`），备份 `/opt/workout/backups/20261102T061208Z-PUajleTK`；线上 JS `index-DpB3X8WI.js` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。iOS 软键盘形态仍需用户实机确认。证据：`docs/delivery/2026-11-02-14-ios-numeric-keyboard.md`、`.cache/ui-review/a-cockpit-20261102/numeric-keyboard/`、`.cache/server-release/training-v1-20261102-0992efea/`。
+
+
+### 2026-11-02 趋势主图去掉「休息」行
+
+用户要求趋势顶部点阵只保留力训/有氧两行，两行都不亮即视为休息。`BitmapGrid` 去掉休息行与 `is-rest` 样式，`Stats` 文案改成「两行都不亮就是休息（或没有记录）」、图例去掉休息，CSS 删除不再使用的 `.trend-pixel.is-rest.is-on` / `.trend-legend i.is-rest`。`TrendDay.rest`、当天摘要的「休息/未记录」区分、六周频率的休息堆叠段和月历四态都未改。build/lint、19 项契约与合成 390 深/浅色验收通过（行标签为日期/力训/有氧，显式休息日两行不亮），无溢出与报错。用户批准后已以 Web-only `training-v1-20261102-5e410929` 发布（上一版 `0992efea`），备份 `/opt/workout/backups/20261102T062628Z-6vqXZBxY`；线上 JS `index-RwJhilLZ.js`/CSS `index-CUEqQTzB.css` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。证据：`docs/delivery/2026-11-02-15-trend-bitmap-two-rows.md`、`.cache/ui-review/a-cockpit-20261102/bitmap-two-rows/`、`.cache/server-release/training-v1-20261102-5e410929/`。
+
+
+### 2026-11-02 体重曲线按真实日期间距
+
+用户要求体重趋势图的点距按真实日期而不等距。`Stats` 的体重数据点带本地日期时间戳，X 轴改为 `type="number"` 时间轴（首尾等距 5 个时间刻度、`M/D` 格式、Tooltip 标题同格式），单点时留半天余量；同一天仍只保留一条。顺手修掉该图 Y 轴标签被裁切的老问题（去掉 `unit`、左边距 `-24`→`0`，单位留在 Tooltip 与摘要）。未改数据来源、滚动范围、去重或统计语义。build/lint、19 项契约与合成验收通过：10/01、10/02、10/03、10/20、11/02 五个点像素间隔 `8/8/135.3/103.5`，约 8px/天，与 1/17/13 天成正比；刻度 `10/1…11/2`；深/浅色无溢出与报错。用户批准后已以 Web-only `training-v1-20261102-068d65be` 发布（上一版 `5e410929`），备份 `/opt/workout/backups/20261102T064149Z-2JjAq8iu`；线上 JS `index-DOb8ynwJ.js` 与本地 dist 哈希一致，server/db 容器与镜像未变、仍 V8。证据：`docs/delivery/2026-11-02-16-weight-time-axis.md`、`.cache/ui-review/a-cockpit-20261102/weight-time-axis/`、`.cache/server-release/training-v1-20261102-068d65be/`。

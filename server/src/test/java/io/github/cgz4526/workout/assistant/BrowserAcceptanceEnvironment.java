@@ -27,11 +27,13 @@ public class BrowserAcceptanceEnvironment {
   @TestConfiguration(proxyBeanMethods = false)
   static class FixtureConfiguration {
     @Bean
+    @Primary
     CookieSerializer acceptanceCookies(
         @org.springframework.beans.factory.annotation.Value("${workout.acceptance.secure-cookie:false}") boolean secure) {
       var cookies = new DefaultCookieSerializer();
       cookies.setCookieName("WORKOUT_ACCEPTANCE_" + UUID.randomUUID().toString().replace("-", ""));
       cookies.setCookiePath("/");
+      cookies.setCookieMaxAge(30 * 24 * 60 * 60);
       cookies.setUseSecureCookie(secure);
       cookies.setUseHttpOnlyCookie(true);
       cookies.setSameSite("Lax");

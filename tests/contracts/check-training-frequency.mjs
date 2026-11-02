@@ -21,7 +21,7 @@ function load(path, dependencies = {}) {
   } })
   return module.exports
 }
-const { trainingFrequency } = load('trainingFrequency', { './date': load('date') })
+const { trainingFrequency } = load('trainingFrequency', { './date': load('date'), './calendarDays': load('calendarDays') })
 const at = text => new Date(text).toISOString()
 const session = (date, other = {}) => ({ date: at(date), finished: true, exercises: [{ exerciseId: 'synthetic', sets: [] }], ...other })
 const now = new Date('2026-10-21T18:00:00')
@@ -67,10 +67,24 @@ assert.equal(year.current.from, '2026-12-28')
 assert.equal(year.current.to, '2027-01-01')
 assert.equal(year.average, null)
 // A DST week is still seven local days; no millisecond-based week arithmetic.
+const explicitType = trainingFrequency([
+  session('2026-10-21T12:00:00', { trainingType: 'AEROBIC', aerobic: false, exercises: [], startTime: 123 }),
+  session('2026-10-21T13:00:00', { trainingType: 'STRENGTH', aerobic: true, exercises: [{ exerciseId: 'synthetic', sets: [] }], startTime: 123 }),
+], now)
+assert.equal(explicitType.current.total, 1)
+assert.equal(explicitType.current.both, 1)
+assert.equal(explicitType.current.aerobicDays, 1)
+assert.equal(explicitType.current.strengthDays, 1)
 const dst = trainingFrequency([
   session('2026-11-01T00:30:00'), session('2026-11-01T02:30:00'),
   session('2026-11-02T00:01:00'),
 ], new Date('2026-11-04T12:00:00'))
 assert.equal(dst.weeks[4].total, 1)
 assert.equal(dst.current.total, 1)
-console.log(`PASS ${process.argv[2]}: day deduplication, mixed days, rest/unfinished/future exclusion, exact week edges, complete-week average, year and DST boundaries; input unchanged`)
+const restOnly = trainingFrequency([
+  session('2026-10-20T09:00:00', { trainingType: 'REST', exercises: [], startTime: undefined }),
+], now)
+assert.equal(restOnly.current.total, 0)
+assert.equal(restOnly.current.restDays, 1)
+assert.equal(restOnly.current.restDays + restOnly.current.total, 1)
+console.log(`PASS ${process.argv[2]}: day deduplication, mixed days, explicit type vs legacy flag, rest days, unfinished/future exclusion, exact week edges, complete-week average, year and DST boundaries; input unchanged`)

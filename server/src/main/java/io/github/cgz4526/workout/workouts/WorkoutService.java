@@ -19,7 +19,7 @@ public class WorkoutService {
         this.db=db; this.json=json; this.enabled=enabled;
     }
     public void requireEnabled() { if (!enabled) throw new ApiFailure(503,"TRAINING_NOT_ENABLED"); }
-    public record View(JsonNode session,long version,String editorDeviceId,String updatedAt) {
+    public record View(JsonNode session,long version,String editorDeviceId,String updatedAt,boolean archived) {
         @Override public String toString() { return "View[redacted]"; }
     }
     public record Page(List<View> items,String nextCursor) {}
@@ -27,9 +27,17 @@ public class WorkoutService {
 
     @Transactional
     public JsonNode save(String user, WorkoutInput.Validated input) {
+        return write(user,input,false);
+    }
+    @Transactional
+    public JsonNode revise(String user, WorkoutInput.Validated input) {
+        if(input.expectedVersion()==0||input.status()!=WorkoutInput.Status.COMPLETED) throw new ApiFailure(422,"INVALID_HISTORY_REVISION");
+        return write(user,input,true);
+    }
+    private JsonNode write(String user, WorkoutInput.Validated input, boolean history) {
         requireEnabled(); lock(user);
         String id=input.sessionId().toString();
-        String kind=input.expectedVersion()==0 ? "SESSION_CREATE" : "SESSION_UPDATE";
+        String kind=history ? "SESSION_REVISION" : input.expectedVersion()==0 ? "SESSION_CREATE" : "SESSION_UPDATE";
         JsonNode replay=replay(user,input.mutationId().toString(),input.requestSha256(),kind,id);
         if(replay!=null) return replay;
         var old=db.find(user,id);
@@ -39,8 +47,14 @@ public class WorkoutService {
             if(db.sessionCount(user)>=10000) throw new ApiFailure(429,"TRAINING_QUOTA_EXCEEDED");
         } else {
             if(old==null) throw new ApiFailure(404,"SESSION_NOT_FOUND");
-            try { WorkoutInput.requireEditable(old.version(),UUID.fromString(old.editorDeviceId()),WorkoutInput.Status.valueOf(old.status()),input); }
-            catch(IllegalArgumentException ex) { throw new ApiFailure(409,ex.getMessage()); }
+            if(old.archived()) throw new ApiFailure(409,"SESSION_ARCHIVED");
+            if(history) {
+                if(!old.status().equals("COMPLETED")) throw new ApiFailure(409,"SESSION_NOT_EDITABLE");
+                if(old.version()!=input.expectedVersion()) throw new ApiFailure(409,"VERSION_CONFLICT");
+            } else {
+                try { WorkoutInput.requireEditable(old.version(),UUID.fromString(old.editorDeviceId()),WorkoutInput.Status.valueOf(old.status()),input); }
+                catch(IllegalArgumentException ex) { throw new ApiFailure(409,ex.getMessage()); }
+            }
             if(!old.type().equals(input.type().name())) throw new ApiFailure(409,"SESSION_TYPE_CHANGED");
         }
         if(input.status()==WorkoutInput.Status.ACTIVE) {
@@ -50,7 +64,15 @@ public class WorkoutService {
         for(var ex:s.path("exercises")) {
             String parent=db.exerciseParent(user,ex.path("id").asString());
             if(parent!=null&&!parent.equals(id)) throw new ApiFailure(409,"CHILD_ID_CONFLICT");
-            if(db.exercise(user,ex.path("exerciseId").asString())==null) throw new ApiFailure(422,"EXERCISE_NOT_FOUND");
+            var definition=db.exercise(user,ex.path("exerciseId").asString());
+            if(definition==null) throw new ApiFailure(422,"EXERCISE_NOT_FOUND");
+            if(definition.archived()) {
+                boolean retained=false;
+                if(old!=null) for(var prior:json.readTree(old.document()).path("exercises")) {
+                    if(prior.path("id").equals(ex.path("id")) && prior.path("exerciseId").equals(ex.path("exerciseId"))) retained=true;
+                }
+                if(!retained)throw new ApiFailure(422,"EXERCISE_ARCHIVED");
+            }
             for(var set:ex.path("sets")) {
                 parent=db.setParent(user,set.path("id").asString());
                 if(parent!=null&&!parent.equals(id)) throw new ApiFailure(409,"CHILD_ID_CONFLICT");
@@ -79,7 +101,7 @@ public class WorkoutService {
         JsonNode replay=replay(user,input.mutationId().toString(),input.sha(),"EXERCISE_CREATE",input.id().toString());
         if(replay!=null) return replay;
         if(db.exercise(user,input.id().toString())!=null) throw new ApiFailure(409,"EXERCISE_ALREADY_EXISTS");
-        var row=new WorkoutMapper.ExerciseRow(input.id().toString(),input.name(),input.bodyPart(),input.restSeconds());
+        var row=new WorkoutMapper.ExerciseRow(input.id().toString(),input.name(),input.bodyPart(),input.restSeconds(),1);
         db.insertExercise(user,row);
         JsonNode result=json.valueToTree(row);
         db.remember(user,input.mutationId().toString(),input.sha(),"EXERCISE_CREATE",input.id().toString(),json.writeValueAsString(result));
@@ -114,7 +136,7 @@ public class WorkoutService {
         if(rows.size()>limit) { next=rows.get(limit-1).id(); rows=rows.subList(0,limit); }
         return new ExercisePage(rows,next);
     }
-    private View view(WorkoutMapper.SessionRow row) { return new View(json.readTree(row.document()),row.version(),row.editorDeviceId(),row.updatedAt()); }
+    private View view(WorkoutMapper.SessionRow row) { return new View(json.readTree(row.document()),row.version(),row.editorDeviceId(),row.updatedAt(),row.archived()); }
     private void lock(String user) { if(db.lockUser(user)==null) throw new ApiFailure(401,"AUTHENTICATION_REQUIRED"); }
     private JsonNode replay(String user,String mutation,String sha,String kind,String resource) {
         var prior=db.mutation(user,mutation);

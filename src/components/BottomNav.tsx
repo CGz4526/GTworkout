@@ -1,47 +1,38 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Home, UserRound, History, BarChart3 } from 'lucide-react'
+import { BarChart3, History, Home, UserRound } from './AppIcon'
 
 const navItems = [
-  { path: '/', icon: Home, label: '训练' },
-  { path: '/stats', icon: BarChart3, label: '趋势' },
+  { path: '/', icon: Home, label: '今日' },
   { path: '/history', icon: History, label: '历史' },
+  { path: '/stats', icon: BarChart3, label: '趋势' },
   { path: '/settings', icon: UserRound, label: '我的' },
 ]
+
+// 次级页归属：模板/自由训练从今日进入，补录/详情从历史进入，动作库与云端在“我的”。
+const groupOf = (path: string) => {
+  if (path.startsWith('/template/') || path === '/templates' || path === '/pre-workout') return '/'
+  if (path.startsWith('/session-detail/') || path === '/add-session') return '/history'
+  if (path === '/exercises' || path === '/cloud' || path === '/account-training') return '/settings'
+  return path
+}
 
 export default function BottomNav() {
   const location = useLocation()
   const navigate = useNavigate()
-
-  // z-40 而不是 z-50：全屏浮层（动作选择、照片预览、首页底部选择层）都是 z-50。
-  // 两边都写 z-50 时，DOM 里靠后的 BottomNav 会盖在浮层之上，把浮层最下面
-  // 一行内容挡住。导航栏应当永远在弹层之下。
-  return (
-    <nav aria-label="主导航" className="app-nav">
-      <span className="nav-brand">Workout<span>训练日志</span></span>
-      {navItems.map(({ path, icon: Icon, label }) => {
-        const route = location.pathname
-        const group = route.startsWith('/template/') || route === '/pre-workout' ? '/'
-          : route.startsWith('/session-detail/') || route === '/add-session' ? '/history'
-          : ['/templates', '/exercises', '/cloud', '/account-training'].includes(route) || route.startsWith('/account-add-session/') ? '/settings'
-          : route
-        const active = group === path
-        return (
-          <button
-            key={path}
-            onClick={() => navigate(path)}
-            aria-current={active ? 'page' : undefined}
-            className={`nav-item ${
-              active ? 'text-accent-dark dark:text-accent-light' : 'text-muted active:text-secondary'
-            }`}
-          >
-            {/* 选中态用一枚淡色药丸托住图标，比原来的小圆点更容易一眼定位 */}
-            <span className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-200 ${active ? 'bg-accent-soft' : ''}`}>
-              <Icon size={19} strokeWidth={active ? 2.3 : 1.8} />
-            </span>
-            <span className={`text-[10px] leading-none ${active ? 'font-semibold' : ''}`}>{label}</span>
-          </button>
-        )
-      })}
-    </nav>
-  )
+  const group = groupOf(location.pathname)
+  return <nav aria-label="主导航" className="app-nav">
+    {navItems.map(({ path, icon: Icon, label }) => {
+      const active = group === path
+      return <button
+        key={path}
+        type="button"
+        onClick={() => navigate(path, { replace: true })}
+        aria-current={active ? 'page' : undefined}
+        className={`nav-item${active ? ' is-active' : ''}`}
+      >
+        <span className="nav-icon"><Icon size={22} /></span>
+        <span className="nav-label">{label}</span>
+      </button>
+    })}
+  </nav>
 }

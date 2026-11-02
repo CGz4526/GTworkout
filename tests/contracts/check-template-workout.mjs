@@ -26,6 +26,11 @@ const item = { exerciseId: 'bench', exerciseName: '合成卧推', defaultSets: 2
 await db.exercises.add({ id: 'bench', name: '合成卧推', bodyPart: '胸' })
 await db.templates.add({ id: 'test', name: '合成模板', items: [item] })
 assert.equal(await db.sessions.count(), 0, 'preview/read never starts a workout')
+for (const name of ['深蹲', '罗马尼亚硬拉', '上斜哑铃卧推', 'Bench Press']) assert.equal(api.defaultWarmupSets(name), 1)
+for (const name of ['划船', '哑铃弯举', '绳索下压', '侧平举']) {
+  assert.equal(api.defaultWarmupSets(name), 0)
+  assert.equal(api.recordsFromTemplate([{ ...item, exerciseName: name, warmupSets: undefined }])[0].sets.filter(set=>set.warmup).length, 0)
+}
 const records = api.recordsFromTemplate([item, null, [], 42])
 assert.equal(records.length, 1)
 assert.equal(records[0].sets.length, 3)

@@ -10,6 +10,12 @@ export interface BackupMetadata {
 export interface BackupPage { items: BackupMetadata[]; nextCursor: string | null }
 
 const messages: Record<string, string> = {
+  PUSH_NOT_CONFIGURED: '服务器尚未配置后台提醒', PUSH_NOT_SUBSCRIBED: '请先在“我的”开启本设备后台提醒',
+  PUSH_RATE_LIMITED: '操作过于频繁，测试提醒每分钟最多一次', PUSH_DELIVERY_FAILED: '推送服务未接收，请稍后重试或重新开启提醒',
+  PUSH_SUBSCRIPTION_OWNED: '此浏览器订阅已绑定其他账号，请先在原账号关闭后台提醒', PUSH_DEVICE_LIMIT: '后台提醒设备已达到10台上限',
+  REST_VERSION_CONFLICT: '后台提醒已在其他页面更新，请关闭后重新开启', INVALID_REST_END: '休息时间超出后台提醒范围（最长10分钟）',
+  INVALID_PUSH_ENDPOINT: '当前推送服务不受支持，请使用Safari主屏幕App、Chrome或Firefox', INVALID_PUSH_KEYS: '设备推送订阅无效，请关闭后重新开启',
+
   AUTHENTICATION_REQUIRED: '请先登录云账号', INVALID_CREDENTIALS: '账号或密码不正确',
   USERNAME_UNAVAILABLE: '该用户名已被使用', REGISTRATION_DISABLED: '当前环境未开放注册',
   ACCOUNT_QUOTA_EXCEEDED: '当前环境的账号名额已满', INVALID_INPUT: '请检查用户名、密码或时区格式',
@@ -19,6 +25,8 @@ const messages: Record<string, string> = {
   UPLOAD_BUSY: '备份上传繁忙，请稍后重试', BACKUP_TOO_LARGE: '备份文件不能超过 20 MiB',
   ACCOUNT_CHANGED: '云账号已在其他页面切换，请刷新后重新核对账号和文件',
   STALE_CLOUD_REQUEST: '云会话已变化，已忽略旧请求结果',
+  // 同步层在拿不到 CloudError 时统一记这个码，以前会原样显示给用户
+  NETWORK_OR_RESPONSE_ERROR: '网络或服务响应异常，记录仍保存在本机，请检查网络后重试',
   PROJECTION_NOT_READY: '快照还未处理完成，请稍后重试', PROJECTION_NOT_RETRYABLE: '当前状态不能重新处理',
   JOB_NOT_RETRYABLE: '处理任务不能重试，或已达到重试次数上限', DATE_RANGE_TOO_WIDE: '日期点过多，请缩小日期范围',
   INVALID_DATE_RANGE: '请填写有效的起止日期，范围不超过十年',
@@ -31,6 +39,10 @@ const messages: Record<string, string> = {
   TRAINING_NOT_ENABLED: '此服务尚未启用账号训练，请继续使用本机训练',
   INVALID_WORKOUT_INPUT: '训练字段不符合保存要求，请核对数值、名称及日期',
   INVALID_EXERCISE_INPUT: '动作名称、部位或休息时间不符合要求',
+  EXERCISE_NOT_FOUND: '这个动作已不存在，请刷新动作库',
+  EXERCISE_ARCHIVED: '这个动作已被删除',
+  EXERCISE_STILL_REFERENCED: '这个动作还在进行中的训练或某个模板里，请先在模板中移除它再删除',
+  RESOURCE_VERSION_CONFLICT: '这个动作刚在其他页面被修改过，请刷新后重试',
   SESSION_NOT_FOUND: '未找到此账号下的训练', ACTIVE_SESSION_EXISTS: '云端已有进行中的训练，请先在原设备完成',
   VERSION_CONFLICT: '训练版本冲突，本地草稿已保留', EDITOR_DEVICE_MISMATCH: '此训练需要在原设备编辑',
   IMPORT_NEEDS_REVIEW: '备份包含冲突或不支持的训练，请先检查预览', IMPORT_BATCH_TOO_LARGE: '单批最多导入 1000 条训练，请拆分备份',
@@ -42,6 +54,11 @@ export class CloudError extends Error {
   constructor(status: number, code: string) {
     super(messages[code] || `云端请求失败（${status}）`); this.status = status; this.code = code
   }
+}
+/** 把同步层存下来的错误码翻成用户能读懂的句子；未知码不要原样抛给用户。 */
+export function cloudMessage(code: string | undefined): string {
+  if (!code) return ''
+  return messages[code] ?? '同步未完成，记录仍保存在本机，请稍后重试'
 }
 const root = `${import.meta.env.BASE_URL}api/v1`
 const responseTickets = new WeakMap<Response, number>()
@@ -97,7 +114,11 @@ export async function login(username: string, password: string): Promise<CloudUs
   invalidateCloudSession('ACCOUNT_CHANGED')
   return user
 }
-export async function logout(): Promise<void> { await write('/auth/logout'); invalidateCloudSession('SIGNED_OUT') }
+export async function logout(): Promise<void> {
+  // 非浏览器环境（契约测试、SSR）里没有 localStorage，这里不能直接取值
+  const account = typeof localStorage === 'undefined' ? null : localStorage.getItem('workout-account-training-id')
+  if (account) { try { await (await import('./restPush')).disableRestPush(account) } catch { /* Server session invalidation also fences pending delivery. */ } }
+  await write('/auth/logout'); invalidateCloudSession('SIGNED_OUT') }
 export async function listBackups(cursor?: string): Promise<BackupPage> {
   return readCloudJson<BackupPage>(await call(`/backups${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
 }

@@ -1,5 +1,7 @@
 # 单机服务器操作与交接
 
+2026-10-29正式上线：最终域名改为 `gtworkout.top`，用户已明确批准专用新库V1–V5、生产凭据保护、证书及公开启动。当前版本、实际验证与登录步骤见 [上线简报](delivery/2026-10-29-01-production-launch.md)。`infra/activate-server.sh`只适用于本次空环境首次部署，不可用于升级或重跑；现有卷必须沿用原密码。`infra/renew-server-tls.sh`为Certbot续期钩子，验证时短暂停止本项目Web并恢复。此前未上线/未批准描述为历史状态。
+
 2026-10-19更新：正式域名为 `workout.gtworkout.space`。用户已批准编写V5训练五表迁移并在隔离库验证，但未批准服务器执行。新包包含V5后，启动后端即会自动迁移，不能把关闭训练写入口当作阻止迁移的措施。下文10月17日关于“尚无版本化训练迁移”的内容为历史状态，当前执行边界以此补充及 [域名上线清单](gtworkout-deployment-checklist.md) 为准。
 
 日期：2026-10-17。本文针对准备中的Linux发布包；不代表项目已上线。数据库、凭据和公网发布仍按AGENTS.md单独确认。
@@ -54,3 +56,13 @@ start-server.sh无参数一定拒绝启动。获数据库批准后方可使用--
 正式域名有新的浏览器origin缓存，旧站点数据不会自动出现。先保留原JSON副本，再由用户明确上传、预览及导入；不从临时手机库恢复正式记录。首版模板、体重、照片仍有独立边界，见[首版交接](training-v1-handoff.md)。
 
 停止服务保留数据卷和客户端待同步记录；回退镜像不会让旧前端自动显示新训练。回退先保留备份与新数据，再核对兼容性，不删表、不清缓存、不自动恢复覆盖源库。
+
+
+### 2026-10-31 V7发布记录
+
+当前发布`training-v1-20261031-c581df32`更新了server/web，并在保留原数据库容器的情况下执行已批准V7归档字段迁移。发布前备份`/opt/workout/backups/20261031T053918Z-aEQumPoJ`。归档列须随查询返回，供跨设备缓存隐藏；不能通过删除外键行清理动作。后端回退或旧客户端可能不理解归档标记，回退必须同时审阅前后端表现，禁止回滚数据库迁移或自动取消归档。完整证据见[交付说明](delivery/2026-10-31-10-history-archive-library-cleanup.md)。
+
+
+### 后台提醒V8运行
+
+当前组合发布c74a39de复用已暂存0b6f7e29后端镜像。/opt/workout/config/rest-push-key.pem及push-public-key/push-private-key为root/0600，load-rest-push-server.sh只source到进程，不输出。后续仅Web升级不得重新生成key；server重建需先source现有加载脚本，仍只更新server/web，勿重建db。密钥轮换会使旧订阅需要重新登记，需另行确认。V8推送数据随逻辑库备份，密钥单独保管，当前未做异地复制。详见delivery/2026-10-31-17-rest-push-release.md。

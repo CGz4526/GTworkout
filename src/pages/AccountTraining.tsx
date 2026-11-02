@@ -8,6 +8,7 @@ import AddSession from './AddSession'
 import TrainingImportPanel from '../components/TrainingImportPanel'
 import { accountDatabase, accountStorage, addAccountExercise, createAccountSession, deviceId, claimLocalEditor, renewLocalEditor, releaseLocalEditor, type SyncState } from '../data/accountTraining'
 import { pullTraining, retryTraining } from '../sync/trainingSync'
+import { cloudMessage } from '../api/cloud'
 import { countedSets, sessionVolume } from '../lib/set'
 import { db } from '../db'
 import { localNoonOf, toLocalDateKey } from '../lib/date'
@@ -18,8 +19,8 @@ export function AccountSyncBanner({ account, sessionId }: { account: string; ses
   const rows = useLiveQuery(() => sessionId ? database.sessions.where('id').equals(sessionId).toArray() : database.sessions.toArray(), [database, sessionId]) ?? []
   const pending = rows.filter(row => row.state !== 'SYNCED')
   return <div className="border-b border-border bg-surface-1 px-4 py-2 text-xs text-secondary" role="status">
-    账号训练 · {sessionId && rows[0] ? labels[rows[0].state] : pending.length ? `${pending.length} 条尚未同步` : '训练记录已同步'}
-    {rows.some(row => row.error) && <span className="block">错误：{rows.find(row => row.error)?.error}。可返回账号训练重试，冲突草稿请先导出。</span>}
+    {sessionId && rows[0] ? labels[rows[0].state] : pending.length ? `${pending.length} 条待同步` : '已同步'}
+    {rows.some(row => row.error) && <span className="block">错误：{cloudMessage(rows.find(row => row.error)?.error)}。可返回账号训练重试，冲突草稿请先导出。</span>}
   </div>
 }
 export function AccountSessionRoute() {
@@ -28,7 +29,7 @@ export function AccountSessionRoute() {
 }
 export function AccountAddSessionRoute() {
   const { accountId } = useParams()
-  return <AccountTrainingGate accountId={accountId}>{account => <AddSession storage={accountStorage(account)} homePath="/account-training" accountMode />}</AccountTrainingGate>
+  return <AccountTrainingGate accountId={accountId}>{account => <AddSession storage={accountStorage(account)} homePath="/history" accountMode />}</AccountTrainingGate>
 }
 function AccountActive({ account, sessionId }: { account: string; sessionId: string }) {
   const database = accountDatabase(account)
@@ -45,7 +46,7 @@ function AccountActive({ account, sessionId }: { account: string; sessionId: str
   if (!row || !device) return <div className="p-4 text-sm text-secondary">正在读取本机账号缓存；若此记录来自其他设备，请先刷新账号历史。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
   if (row.cancelled || row.state === 'CONFLICT' || (!row.session.finished && row.editorDeviceId !== device)) return <div className="p-4 text-sm text-secondary">此训练已取消、存在冲突或正在其他设备编辑；请返回查看详情，草稿仍保留。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
   if (!editorAccess && !row.session.finished) return <div className="p-4 text-sm text-secondary">正在确认编辑权，或此训练已在另一标签页打开。请关闭另一编辑页后重新进入，草稿保持原样。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
-  return <><AccountSyncBanner account={account} sessionId={sessionId} /><ActiveWorkout storage={accountStorage(account)} homePath="/account-training" accountMode /></>
+  return <><AccountSyncBanner account={account} sessionId={sessionId} /><ActiveWorkout storage={accountStorage(account)} homePath="/" accountMode /></>
 }
 export default function AccountTraining() {
   return <AccountTrainingGate>{account => <Dashboard key={account} account={account} />}</AccountTrainingGate>
@@ -98,7 +99,7 @@ function Dashboard({ account }: { account: string }) {
   }
   const visible = rows.filter(row => !row.cancelled).sort((a, b) => b.session.date.localeCompare(a.session.date))
   const selected = rows.find(row => row.id === detail)
-  return <div className="ui-page"><Header title="账号训练" showBack /><AccountSyncBanner account={account} />
+  return <div className="ui-page compact-editor"><Header title="账号训练" showBack /><AccountSyncBanner account={account} />
     <div className="content-width space-y-5 px-4 py-6 md:px-8">
       <p className="text-xs text-secondary">新训练自动上云；原本机记录不会自动认领。模板、体重、照片仍在本机功能中管理。本版本同一训练仅原设备可编辑。</p>
       <div className="ui-panel space-y-3">
@@ -125,7 +126,7 @@ function Dashboard({ account }: { account: string }) {
         <div className="font-semibold text-primary">{row.session.templateName || '训练'}</div>
         <div className="text-secondary">{row.localDate} · {row.session.finished ? '已完成' : '进行中'} · {labels[row.state]}</div>
         <div className="text-secondary">{countedSets(row.session.exercises)} 有效组 · 容量 {sessionVolume(row.session.exercises)} kg</div>
-        {row.error && <p className="break-words text-red-500">{row.error}</p>}
+        {row.error && <p className="break-words text-red-500">{cloudMessage(row.error)}</p>}
         {!row.session.finished && row.editorDeviceId === device && row.state !== 'CONFLICT'
           ? <button className="text-accent-light" onClick={() => navigate(`/account-session/${account}/${row.id}`)}>继续训练</button>
           : <button className="text-accent-light" onClick={() => setDetail(detail === row.id ? null : row.id)}>查看详情</button>}

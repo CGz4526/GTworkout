@@ -4,6 +4,47 @@ import { liveRead, liveWrite, type LivePage, type LiveView } from '../api/workou
 import { accountDatabase, acknowledge, cacheLive, type Intent } from '../data/accountTraining'
 
 const running = new Set<string>()
+const refreshing = new Map<string, Promise<void>>()
+/** One foreground coordinator per account; history is complete before claiming a successful refresh. */
+export function refreshAccountTraining(account: string, pull = true): Promise<void> {
+  const existing = refreshing.get(account)
+  if (existing) return existing
+  const job = (async () => {
+    const ticket = cloudSessionTicket()
+    await syncTraining(account)
+    if (!pull || !isCloudSessionCurrent(ticket)) return
+    let cursor: string | null = null
+    const seen = new Set<string>()
+    do {
+      cursor = await pullTraining(account, cursor ?? undefined)
+      if (!isCloudSessionCurrent(ticket)) return
+      if (cursor && seen.has(cursor)) throw new Error('历史分页重复，请稍后重试')
+      if (cursor) seen.add(cursor)
+    } while (cursor)
+    let exerciseCursor: string | null = null
+    const exerciseSeen = new Set<string>()
+    do {
+      const page: { items: { id: string; name: string; bodyPart: string; restSeconds?: number; version?: number; archived?: boolean }[]; nextCursor: string | null } = await liveRead(`/exercises?limit=100${exerciseCursor ? `&cursor=${encodeURIComponent(exerciseCursor)}` : ''}`, account)
+      if (!isCloudSessionCurrent(ticket)) return
+      const database = accountDatabase(account)
+      await database.transaction('rw', database.exercises, database.outbox, async () => {
+        for (const exercise of page.items) {
+          const old = await database.exercises.get(exercise.id)
+          if (exercise.archived && old && !old.synced) {
+            await database.exercises.put({ ...old, archived: true })
+            for (const intent of await database.outbox.where('resourceId').equals(exercise.id).toArray()) await database.outbox.update(intent.id, { attempts: 6, leaseUntil: 0 })
+          }
+          if ((!old || old.synced) && (!old?.version || !exercise.version || old.version <= exercise.version)) await database.exercises.put({ ...old, ...exercise, createdAt: old?.createdAt ?? 0, synced: true, intent: '' })
+        }
+      })
+      exerciseCursor = page.nextCursor
+      if (exerciseCursor && exerciseSeen.has(exerciseCursor)) throw new Error('动作分页重复，请稍后重试')
+      if (exerciseCursor) exerciseSeen.add(exerciseCursor)
+    } while (exerciseCursor)
+  })().finally(() => { refreshing.delete(account) })
+  refreshing.set(account, job)
+  return job
+}
 export async function syncTraining(account: string): Promise<void> {
   if (running.has(account) || !navigator.onLine) return
   running.add(account)
@@ -23,7 +64,7 @@ export async function syncTraining(account: string): Promise<void> {
         const candidates = await database.outbox.orderBy('nextAttemptAt').toArray()
         for (const candidate of candidates) {
           if (candidate.nextAttemptAt > now || candidate.leaseUntil > now || candidate.attempts >= 6) continue
-          if (candidate.kind === 'SESSION') {
+          if (candidate.kind !== 'EXERCISE') {
             const body = JSON.parse(candidate.body)
             let ready = true
             for (const exercise of body.session.exercises) if (!(await database.exercises.get(exercise.exerciseId))?.synced) ready = false
@@ -38,17 +79,18 @@ export async function syncTraining(account: string): Promise<void> {
       try {
         if (!isCloudSessionCurrent(ticket)) return
         if (intent.kind === 'EXERCISE') {
-          const result = await liveWrite<{ id: string }>('/exercises', 'POST', intent.body, account)
+          const editing = JSON.parse(intent.body).expectedVersion !== undefined
+          const result = await liveWrite<{ id: string; version?: number }>(editing ? `/exercises/${intent.resourceId}` : '/exercises', editing ? 'PUT' : 'POST', intent.body, account)
           if (!isCloudSessionCurrent(ticket)) return
           if (result.id !== intent.resourceId) throw new Error('动作响应标识不一致')
           await database.transaction('rw', database.exercises, database.outbox, async () => {
-            await database.exercises.update(intent.resourceId, { synced: true }); await database.outbox.delete(intent.id)
+            await database.exercises.update(intent.resourceId, { synced: true, version: result.version ?? 1 }); await database.outbox.delete(intent.id)
           })
         } else {
           await database.sessions.update(intent.resourceId, { state: 'SYNCING' })
           const body = JSON.parse(intent.body)
-          const response = await liveWrite<LiveView>(body.expectedVersion === 0 ? '/workout-sessions' : `/workout-sessions/${intent.resourceId}`,
-            body.expectedVersion === 0 ? 'POST' : 'PUT', intent.body, account)
+          const response = await liveWrite<LiveView>(intent.kind === 'REVISION' ? `/workout-sessions/${intent.resourceId}/revisions` : body.expectedVersion === 0 ? '/workout-sessions' : `/workout-sessions/${intent.resourceId}`,
+            intent.kind === 'REVISION' || body.expectedVersion === 0 ? 'POST' : 'PUT', intent.body, account)
           if (!isCloudSessionCurrent(ticket)) return
           await acknowledge(account, intent, response)
         }
@@ -70,7 +112,7 @@ async function failed(account: string, intent: Intent, error: unknown) {
   await database.transaction('rw', database.sessions, database.outbox, async () => {
     await database.outbox.update(intent.id, { attempts, leaseUntil: 0, nextAttemptAt: Date.now() + Math.min(30000, 1000 * 2 ** attempts) + Math.floor(Math.random() * 500) })
     const state = auth ? 'AUTH_REQUIRED' : conflict ? 'CONFLICT' : attempts >= 6 ? 'FAILED' : 'PENDING'
-    if (intent.kind === 'SESSION') await database.sessions.update(intent.resourceId, { state, error: code })
+    if (intent.kind !== 'EXERCISE') await database.sessions.update(intent.resourceId, { state, error: code })
     else {
       // Surface failed dependencies instead of leaving training indefinitely pending without a reason.
       const rows = await database.sessions.toArray()
@@ -88,7 +130,7 @@ export async function retryTraining(account: string): Promise<void> {
       if (row.state !== 'SYNCED') await database.sessions.update(row.id, { state: 'PENDING', error: undefined })
     }
     for (const intent of await database.outbox.toArray()) {
-      const row = intent.kind === 'SESSION' ? await database.sessions.get(intent.resourceId) : undefined
+      const row = intent.kind !== 'EXERCISE' ? await database.sessions.get(intent.resourceId) : undefined
       if (row?.state === 'CONFLICT') continue
       await database.outbox.update(intent.id, { attempts: 0, nextAttemptAt: 0, leaseUntil: 0 })
     }

@@ -3,18 +3,26 @@ import type { Exercise, ExerciseRecord, WorkoutSession, WorkoutTemplate } from '
 import type { LiveSession, LiveView } from '../api/workouts'
 import { localDateKeyOf } from '../lib/date'
 import { clampRestSeconds } from '../lib/rest'
+import type { WeightOrigins } from '../lib/workoutEntry'
 
 export type SyncState = 'PENDING' | 'SYNCING' | 'SYNCED' | 'AUTH_REQUIRED' | 'CONFLICT' | 'FAILED'
 export interface AccountSession {
   id: string; session: WorkoutSession; version: number; revision: number; state: SyncState
-  cancelled?: boolean; editorDeviceId: string; localDate: string; offset: number; error?: string; updatedAt?: string
+  archived?: boolean; cancelled?: boolean; editorDeviceId: string; localDate: string; offset: number; error?: string; updatedAt?: string
+  type?: LiveSession['type']; historyRevision?: boolean
 }
-export interface Intent { id: string; resourceId: string; kind: 'SESSION' | 'EXERCISE'; body: string; revision: number; attempts: number; nextAttemptAt: number; leaseUntil: number }
-export interface AccountExercise extends Exercise { synced: boolean; intent: string }
+export interface Intent { id: string; resourceId: string; kind: 'SESSION' | 'REVISION' | 'EXERCISE'; body: string; revision: number; attempts: number; nextAttemptAt: number; leaseUntil: number }
+export interface AccountExercise extends Exercise { synced: boolean; intent: string; version?: number }
 interface Meta { key: string; value: string }
+export interface AccountResource {
+  id: string; kind: 'TEMPLATE' | 'WEIGHT'; key: string; document: Record<string, unknown>
+  version: number; revision: number; state: 'PENDING' | 'SYNCED' | 'CONFLICT'; error?: string
+}
+export interface ResourceIntent { id: string; revision: number; expectedVersion: number; document: Record<string, unknown>; blocked?: boolean }
 export type AccountDatabase = Dexie & {
   sessions: EntityTable<AccountSession, 'id'>; exercises: EntityTable<AccountExercise, 'id'>
   outbox: EntityTable<Intent, 'id'>; meta: EntityTable<Meta, 'key'>
+  resources: EntityTable<AccountResource, 'id'>; resourceOutbox: EntityTable<ResourceIntent, 'id'>
 }
 const databases = new Map<string, AccountDatabase>()
 const editorTab = crypto.randomUUID()
@@ -53,6 +61,7 @@ export function accountDatabase(account: string): AccountDatabase {
   if (!database) {
     database = new Dexie(`WorkoutAccount-${account}`) as AccountDatabase
     database.version(1).stores({ sessions: 'id,localDate,state', exercises: 'id', outbox: 'id,resourceId,nextAttemptAt', meta: 'key' })
+    database.version(2).stores({ resources: 'id,kind,state', resourceOutbox: 'id' })
     databases.set(account, database)
   }
   return database
@@ -70,7 +79,7 @@ export function ensureRecordIds(exercises: ExerciseRecord[]): ExerciseRecord[] {
 export function toLive(row: AccountSession): LiveSession {
   const s = row.session
   return {
-    id: s.id, type: s.aerobic ? 'AEROBIC' : s.templateName === '休息日' && !s.exercises.length ? 'REST' : 'STRENGTH',
+    id: s.id, type: row.type ?? s.trainingType ?? (s.aerobic ? 'AEROBIC' : s.templateName === '休息日' && !s.exercises.length ? 'REST' : 'STRENGTH'),
     status: row.cancelled ? 'CANCELLED' : s.finished ? 'COMPLETED' : 'ACTIVE',
     occurredAt: s.date, localDate: row.localDate, utcOffsetMinutes: row.offset, durationSeconds: Math.max(0, Math.round(s.duration)),
     startedAt: s.startTime ? new Date(s.startTime).toISOString() : undefined, templateName: s.templateName?.trim() || undefined,
@@ -97,7 +106,7 @@ export function validateLive(session: LiveSession): void {
 }
 export function fromLive(view: LiveView): WorkoutSession {
   const s = view.session
-  return { id: s.id, date: s.occurredAt, templateName: s.templateName ?? (s.type === 'REST' ? '休息日' : undefined),
+  return { id: s.id, trainingType: s.type, date: s.occurredAt, templateName: s.templateName ?? (s.type === 'REST' ? '休息日' : undefined),
     duration: s.durationSeconds, finished: s.status !== 'ACTIVE', startTime: s.startedAt ? Date.parse(s.startedAt) : undefined,
     aerobic: s.type === 'AEROBIC', distance: s.distanceKm, notes: s.notes, diet: s.diet,
     exercises: s.exercises.map(ex => ({ id: ex.id, exerciseId: ex.exerciseId, exerciseName: ex.exerciseName, restSeconds: ex.restSeconds,
@@ -125,6 +134,18 @@ export async function addAccountExercise(account: string, exercise: Exercise): P
     await database.outbox.add({ id: JSON.parse(body).mutationId, resourceId: exercise.id, kind: 'EXERCISE', body, revision: 0, attempts: 0, nextAttemptAt: 0, leaseUntil: 0 })
   })
 }
+export async function editAccountExercise(account: string, id: string, patch: Pick<Exercise, 'name' | 'bodyPart' | 'restSeconds'>): Promise<void> {
+  const database = accountDatabase(account)
+  await database.transaction('rw', database.exercises, database.outbox, async () => {
+    const old = await database.exercises.get(id)
+    if (!old || old.archived) throw new Error('未找到可编辑动作')
+    if (!old.synced || await database.outbox.where('resourceId').equals(id).count()) throw new Error('动作正在同步，请稍后编辑')
+    const mutationId = crypto.randomUUID()
+    const body = JSON.stringify({ mutationId, id, ...patch, restSeconds: clampRestSeconds(patch.restSeconds), expectedVersion: old.version ?? 1 })
+    await database.exercises.put({ ...old, ...patch, synced: false, intent: body })
+    await database.outbox.add({ id: mutationId, resourceId: id, kind: 'EXERCISE', body, revision: 0, attempts: 0, nextAttemptAt: 0, leaseUntil: 0 })
+  })
+}
 async function queue(database: AccountDatabase, row: AccountSession): Promise<void> {
   const live = toLive(row)
   validateLive(live)
@@ -133,7 +154,28 @@ async function queue(database: AccountDatabase, row: AccountSession): Promise<vo
   const id = crypto.randomUUID()
   const body = JSON.stringify({ mutationId: id, deviceId: row.editorDeviceId, expectedVersion: row.version, session: live })
   if (new TextEncoder().encode(body).length > 1024 * 1024) throw new Error('训练内容过大，尚未保存')
-  await database.outbox.add({ id, resourceId: row.id, kind: 'SESSION', body, revision: row.revision, attempts: 0, nextAttemptAt: 0, leaseUntil: 0 })
+  await database.outbox.add({ id, resourceId: row.id, kind: row.historyRevision ? 'REVISION' : 'SESSION', body, revision: row.revision, attempts: 0, nextAttemptAt: 0, leaseUntil: 0 })
+}
+export async function reviseAccountSession(account: string, id: string, expectedVersion: number, expectedRevision: number, patch: Partial<WorkoutSession>): Promise<AccountSession> {
+  const database = accountDatabase(account), device = await deviceId(database)
+  return database.transaction('rw', database.sessions, database.outbox, async () => {
+    const row = await database.sessions.get(id)
+    if (!row || !row.session.finished || row.cancelled || row.archived || row.version < 1) throw new Error('请等待训练同步完成后再编辑历史')
+    if (row.version !== expectedVersion || row.revision !== expectedRevision || row.state === 'CONFLICT') throw new Error('此记录已发生变化，当前输入已保留，请核对最新记录')
+    row.type = toLive(row).type
+    // History entry records work already done; only newly introduced stable set IDs default to complete.
+    // Existing unfinished sets must remain unfinished, and active-workout writes use a separate path.
+    const existingSets = new Set(row.session.exercises.flatMap(exercise => exercise.sets.map(set => set.id)))
+    const revised = ensureRecordIds(patch.exercises ?? row.session.exercises).map(exercise => ({...exercise,
+      sets: exercise.sets.map(set => existingSets.has(set.id) ? set : {...set,completed:true}),
+    }))
+    row.session = { ...row.session, ...patch, id: row.id, finished: true, exercises: revised }
+    row.localDate = localDateKeyOf(row.session.date)
+    row.offset = -new Date(row.session.date).getTimezoneOffset()
+    row.editorDeviceId = device; row.historyRevision = true; row.revision++; row.state = 'PENDING'; row.error = undefined
+    await queue(database,row); await database.sessions.put(row)
+    return row
+  })
 }
 export async function patchAccountSession(account: string, id: string, patch: Partial<WorkoutSession>, cancel = false): Promise<void> {
   const database = accountDatabase(account), device = await deviceId(database)
@@ -152,11 +194,29 @@ export async function patchAccountSession(account: string, id: string, patch: Pa
     await database.sessions.put(row); await queue(database, row)
   })
 }
+
+/** Start a new training session from history; the completed source remains unchanged. */
+export async function resumeAccountSession(account: string, id: string): Promise<string> {
+  const database = accountDatabase(account)
+  return database.transaction('rw',database.sessions,database.outbox,database.meta,async () => {
+    const row = await database.sessions.get(id)
+    if (!row || row.cancelled || !row.session.finished || row.state !== 'SYNCED') throw new Error('请等待原记录同步完成后再开始新训练')
+    if (toLive(row).type === 'REST') throw new Error('休息日不能作为训练动作模板')
+    const nextId = crypto.randomUUID(), now = Date.now()
+    const source = row.session
+    await createAccountSession(account,{
+      id:nextId,date:new Date(now).toISOString(),startTime:now,duration:0,finished:false,
+      trainingType:toLive(row).type,templateName:source.templateName,aerobic:source.aerobic,
+      exercises:source.exercises.map(ex => ({...ex,id:crypto.randomUUID(),sets:ex.sets.map(set => ({...set,id:crypto.randomUUID(),completed:false,rpe:undefined}))})),
+    })
+    return nextId
+  })
+}
 export async function acknowledge(account: string, intent: Intent, view: LiveView): Promise<void> {
   const database = accountDatabase(account)
   await database.transaction('rw', database.sessions, database.outbox, async () => {
     const row = await database.sessions.get(intent.resourceId)
-    if (!row || !(await database.outbox.get(intent.id))) return
+    if (!row || row.archived || row.version > view.version || !(await database.outbox.get(intent.id))) return
     if (view.session.id !== row.id || view.editorDeviceId !== row.editorDeviceId) throw new Error('训练响应身份不一致')
     await database.outbox.delete(intent.id)
     row.version = view.version; row.updatedAt = view.updatedAt
@@ -169,12 +229,44 @@ export async function cacheLive(account: string, view: LiveView): Promise<void> 
   const database = accountDatabase(account)
   await database.transaction('rw', database.sessions, database.outbox, async () => {
     const old = await database.sessions.get(view.session.id)
-    if (old && (old.state !== 'SYNCED' || old.version > view.version)) return
-    await database.sessions.put({ id: view.session.id, session: fromLive(view), version: view.version, revision: old?.revision ?? 0,
-      state: 'SYNCED', cancelled: view.session.status === 'CANCELLED', editorDeviceId: view.editorDeviceId, localDate: view.session.localDate, offset: view.session.utcOffsetMinutes, updatedAt: view.updatedAt })
+    if (old && old.version > view.version) return
+    if (old && old.state !== 'SYNCED') {
+      if (view.archived) {
+        await database.sessions.update(old.id, { archived: true, state: 'CONFLICT', error: 'SESSION_ARCHIVED' })
+        for (const intent of await database.outbox.where('resourceId').equals(old.id).toArray()) await database.outbox.update(intent.id, { attempts: 6, leaseUntil: 0 })
+      }
+      return
+    }
+    const session = fromLive(view)
+    if (view.session.status === 'ACTIVE' && old?.editorDeviceId === view.editorDeviceId && old.session.restEndTime && old.session.restEndTime > Date.now()) session.restEndTime = old.session.restEndTime
+    await database.sessions.put({ id: view.session.id, session, version: view.version, revision: old?.revision ?? 0,
+      state: 'SYNCED', archived: view.archived === true, type: view.session.type, cancelled: view.session.status === 'CANCELLED', editorDeviceId: view.editorDeviceId, localDate: view.session.localDate, offset: view.session.utcOffsetMinutes, updatedAt: view.updatedAt })
   })
 }
+/** Rest is device-local UI state, excluded from the training DTO and mutation queue. */
+export async function updateAccountRest(account: string, id: string, end: number | undefined, syncPush = true): Promise<void> {
+  if (end !== undefined && (!Number.isFinite(end) || end < 0)) throw new Error('休息结束时间无效')
+  const database = accountDatabase(account), device = await deviceId(database)
+  await database.transaction('rw', database.sessions, database.meta, async () => {
+    const row = await database.sessions.get(id)
+    if (!row || row.session.finished || row.cancelled || row.state === 'CONFLICT' || row.editorDeviceId !== device) throw new Error('此训练当前不可调整休息')
+    const lease = leaseValue((await database.meta.get(`editor:${id}`))?.value)
+    if (lease && lease.owner !== editorTab && lease.until > Date.now()) throw new Error('请在正在编辑训练的标签页调整休息')
+    await database.sessions.put({ ...row, session: { ...row.session, restEndTime: end } })
+  })
+  // Backend notifications are independent of durable local training writes.
+  if (syncPush) void import('../api/restPush').then(module => module.updateRestPush(account,id,end)).catch(() => {})
+}
+async function readWeightOrigins(database: AccountDatabase, id: string): Promise<WeightOrigins> {
+  const value = (await database.meta.get(`weight-origins:${id}`))?.value
+  if (!value) return {}
+  const parsed: unknown = JSON.parse(value)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('重量来源缓存异常，请保留训练草稿')
+  return Object.fromEntries(Object.entries(parsed).filter(([,value]) => value === 'auto' || value === 'manual' || value === 'blank')) as WeightOrigins
+}
 export interface WorkoutStorage {
+  weightOrigins?: { get(id: string): Promise<WeightOrigins>; put(id: string, value: WeightOrigins): Promise<void> }
+  rest?: { set(id: string, end: number | undefined): Promise<void> }
   sessions: { get(id: string): Promise<WorkoutSession | undefined>; add(session: WorkoutSession): Promise<unknown>; update(id: string, patch: Partial<WorkoutSession>): Promise<unknown>; delete(id: string): Promise<unknown>; toArray(): Promise<WorkoutSession[]> }
   exercises: { get(id: string): Promise<Exercise | undefined>; toArray(): Promise<Exercise[]>; add(ex: Exercise): Promise<unknown> }
   templates: { get(id: string): Promise<WorkoutTemplate | undefined> }
@@ -184,12 +276,17 @@ export function accountStorage(account: string): WorkoutStorage {
   let storage = storages.get(account)
   if (!storage) {
     const database = accountDatabase(account)
-    storage = { sessions: {
+    storage = { weightOrigins: {
+      get: id => readWeightOrigins(database, id),
+      put: async (id, value) => { await database.meta.put({ key: `weight-origins:${id}`, value: JSON.stringify(value) }) },
+    }, rest: { set: (id, end) => updateAccountRest(account, id, end) }, sessions: {
       add: session => createAccountSession(account, session),
-      get: async id => (await database.sessions.get(id))?.session,
+      // 已放弃 / 已归档的训练不能再被当成进行中的训练读出来：
+      // 否则从历史里的旧链接或浏览器后退还能进入一场已经取消的训练继续编辑。
+      get: async id => { const row = await database.sessions.get(id); return row && !row.cancelled && !row.archived ? row.session : undefined },
       update: (id, patch) => patchAccountSession(account, id, patch), delete: id => patchAccountSession(account, id, {}, true),
-      toArray: async () => (await database.sessions.toArray()).filter(r => !r.cancelled).map(r => r.session),
-    }, exercises: { get: id => database.exercises.get(id), toArray: () => database.exercises.toArray(), add: ex => addAccountExercise(account, ex) },
+      toArray: async () => (await database.sessions.toArray()).filter(r => !r.cancelled && !r.archived).map(r => r.session),
+    }, exercises: { get: id => database.exercises.get(id), toArray: async () => (await database.exercises.toArray()).filter(ex => !ex.archived), add: ex => addAccountExercise(account, ex) },
     templates: { get: async () => undefined } }
     storages.set(account, storage)
   }

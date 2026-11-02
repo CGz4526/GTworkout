@@ -40,7 +40,7 @@ foreach ($tag in @($serverImage, $webImage, $dbImage)) {
     $imageIds[$tag] = (& docker image inspect $tag --format '{{.Id}}').Trim()
     RequireNative "Image ID lookup: $tag"
 }
-foreach ($file in @('compose.server.yaml', 'start-server.sh', 'reload-server-tls.sh', 'backup-server.sh')) {
+foreach ($file in @('compose.server.yaml', 'start-server.sh', 'reload-server-tls.sh', 'backup-server.sh', 'upgrade-server.sh', 'prepare-rest-push-server.sh', 'load-rest-push-server.sh')) {
     CopyText (Join-Path $PSScriptRoot $file) (Join-Path $payload $file)
 }
 CopyText (Join-Path $PSScriptRoot 'nginx/server.conf.template') (Join-Path $payload 'nginx/server.conf.template')
@@ -68,7 +68,7 @@ $manifest = [ordered]@{
     createdAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
     imageIds = $imageIds
     postgresSource = $dbSource
-    schemaStatus = 'V5_INCLUDED_SERVER_EXECUTION_NOT_APPROVED'
+    schemaStatus = 'V8_INCLUDED_REQUIRES_APPROVED_TARGET'
     productionStarted = $false
     containsCredentials = $false
     realModelRequests = 0

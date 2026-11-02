@@ -1,3 +1,4 @@
+import { MotionInline } from './MotionLayer'
 import { useEffect, useRef, useState } from 'react'
 import * as agent from '../api/assistant'
 import { currentUser } from '../api/cloud'
@@ -83,8 +84,8 @@ export default function CoachPanel({ backupId, userId, dataTo }: { backupId: str
     <div className="flex gap-2"><input aria-label="已有教练任务编号" className={inputClass} value={lookup} onChange={e => setLookup(e.target.value)} placeholder="任务编号，可在刷新后重新获取" /><button disabled={busy || !lookup} className="ui-secondary shrink-0" onClick={() => void action(() => loadRun(lookup))}>获取任务</button></div>
     {run && <div className="text-xs text-muted space-y-1"><p className="break-all">任务编号：{run.id}</p><p>状态：{run.status} · 模型请求 {run.usage.modelCalls} 次 · 工具 {run.usage.toolCalls} 次</p>{run.status === 'FAILED' && <p>失败原因：{run.errorCode}。不会自动重复付费调用；修改约束后可创建新任务。</p>}</div>}
     {run?.status === 'FAILED' && <button className="text-accent-light text-sm" disabled={busy} onClick={() => { intent.current = null; setRun(null); setDraft(null); setMessage('已准备新的提交。再次点击生成会创建新任务，可能再次计费。') }}>准备新任务（可能再次计费）</button>}
-    {run?.result && <div className="text-sm text-primary"><p>复盘期间：训练 {run.result.evidence.recent.summary.trainingSessions} 次，容量 {run.result.evidence.recent.summary.volume} kg·次</p><p>前一等长期间：训练 {run.result.evidence.previous.summary.trainingSessions} 次，容量 {run.result.evidence.previous.summary.volume} kg·次</p><p className="text-xs text-muted">上述数字由服务端统计，计划由模型建议并通过规则校验。</p></div>}
-    {draft && <div className="space-y-3">{draft.payload.templates.map((template, i) => <article key={template.id} className="text-sm text-primary"><p className="font-semibold">{i + 1}. {template.name} · 估算 {draft.payload.estimatedMinutes[i]} 分钟</p>{template.items.map(item => <p key={item.exerciseId}>{item.exerciseName} · {item.defaultSets} × {item.defaultReps} · 间歇 {item.restSeconds} 秒</p>)}</article>)}<p className="text-xs text-muted">{draft.payload.estimateAssumptions}</p>
+    <MotionInline open={!!run?.result} immediateExit>    {run?.result && <div className="text-sm text-primary"><p>复盘期间：训练 {run.result.evidence.recent.summary.trainingSessions} 次，容量 {run.result.evidence.recent.summary.volume} kg·次</p><p>前一等长期间：训练 {run.result.evidence.previous.summary.trainingSessions} 次，容量 {run.result.evidence.previous.summary.volume} kg·次</p><p className="text-xs text-muted">上述数字由服务端统计，计划由模型建议并通过规则校验。</p></div>}</MotionInline>
+    <MotionInline open={!!draft} immediateExit>    {draft && <div className="space-y-3">{draft.payload.templates.map((template, i) => <article key={template.id} className="text-sm text-primary"><p className="font-semibold">{i + 1}. {template.name} · 估算 {draft.payload.estimatedMinutes[i]} 分钟</p>{template.items.map(item => <p key={item.exerciseId}>{item.exerciseName} · {item.defaultSets} × {item.defaultReps} · 间歇 {item.restSeconds} 秒</p>)}</article>)}<p className="text-xs text-muted">{draft.payload.estimateAssumptions}</p>
       <button disabled={busy} className="text-accent-light text-sm" onClick={() => void action(async () => {
         const confirmed = await agent.confirmDraft(draft.id)
         if (!mounted.current) return
@@ -95,6 +96,6 @@ export default function CoachPanel({ backupId, userId, dataTo }: { backupId: str
         const count = await applyAgentPlan(db, confirmed)
         if (mounted.current) setMessage(count ? `已新增 ${count} 个本地模板，可前往模板页查看。` : '此计划已应用，保留你之后对模板的编辑。')
       })}>{draft.status === 'CONFIRMED' ? '重新应用到本地（已有模板不会覆盖）' : '确认计划并添加到本地模板'}</button>
-    </div>}
+    </div>}</MotionInline>
   </section>
 }

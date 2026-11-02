@@ -1,7 +1,11 @@
+import MotionLayer from '../components/MotionLayer'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { toggleWorkoutSetType } from '../lib/workoutEntry'
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Camera, X, Clock, Dumbbell, ListChecks, Plus, Trash2, Check, Route } from 'lucide-react'
+import { Camera, Trash2 } from 'lucide-react'
+import { X, Clock, Dumbbell, ListChecks, Plus, Check, Route } from '../components/AppIcon'
 import { db } from '../db'
 import { BODY_PARTS, MAX_RPE, MIN_RPE, type BodyPart, type ExerciseRecord, type WorkoutSession } from '../types'
 import Header from '../components/Header'
@@ -37,6 +41,7 @@ export default function SessionDetail() {
   const [selectingExercise, setSelectingExercise] = useState(false)
   const [selectTab, setSelectTab] = useState<BodyPart>('肩')
   const [customName, setCustomName] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Snapshot of the values as loaded from the DB. Used so that saving only
   // writes back the fields the user actually touched — otherwise an untouched
@@ -256,6 +261,13 @@ export default function SessionDetail() {
     setPhotos(newPhotos)
   }
 
+  // 删除整条记录不可撤销，入口按钮先弹确认框再执行
+  const deleteSession = async () => {
+    if (!session) return
+    await db.sessions.delete(session.id)
+    navigate('/history')
+  }
+
   if (!session) {
     return (
       <div className="min-h-screen bg-surface-0 flex items-center justify-center">
@@ -267,7 +279,7 @@ export default function SessionDetail() {
   const totalSets = countedSets(exercises)
 
   return (
-    <div className="ui-page record-detail">
+    <div className="ui-page compact-editor record-detail">
       <Header
         title={editing ? '编辑记录' : '训练详情'}
         showBack
@@ -414,11 +426,7 @@ export default function SessionDetail() {
               <div className="mt-4 space-y-1.5">
                 {ex.sets.map((set, setIdx) => (
                   <div key={setIdx} className={`record-set flex items-center gap-2 ${set.warmup ? 'opacity-60' : ''}`}>
-                    {set.warmup ? (
-                      <span className="text-amber-600 dark:text-amber-400 text-[10px] w-4 font-bold">热</span>
-                    ) : (
-                      <span className="text-muted text-xs w-4 font-mono">{setIdx + 1}</span>
-                    )}
+                    {editing ? <button type="button" className={`set-type-flag${set.warmup?' is-warmup':''}`} aria-pressed={set.warmup===true} aria-label={`动作${exIdx+1}第${setIdx+1}组，切换为${set.warmup?'正式组':'热身组'}`} onClick={()=>setExercises(exercises.map((item,index)=>index===exIdx?toggleWorkoutSetType(item,setIdx):item))}>{set.warmup?'热':ex.sets.slice(0,setIdx+1).filter(item=>!item.warmup).length}</button> : <span className="text-xs w-6 text-secondary">{set.warmup?'热':ex.sets.slice(0,setIdx+1).filter(item=>!item.warmup).length}</span>}
                     {editing ? (
                       <>
                         <input
@@ -597,12 +605,7 @@ export default function SessionDetail() {
         {/* Delete */}
         <div className="mt-6 text-center">
           <button
-            onClick={async () => {
-              if (confirm('确定删除这条训练记录？')) {
-                await db.sessions.delete(session.id)
-                navigate('/history')
-              }
-            }}
+            onClick={() => setDeleting(true)}
             className="text-red-400/80 text-xs active:text-red-400 transition-colors"
           >
             删除训练记录
@@ -610,10 +613,18 @@ export default function SessionDetail() {
         </div>
       </div>
 
+      <ConfirmDialog
+        open={deleting}
+        title="删除这条训练记录？"
+        description="记录里的动作、组数、备注和照片都会一起删除，且无法恢复。"
+        choices={[{ label: '删除记录', tone: 'danger', onSelect: () => { setDeleting(false); void deleteSession() } }]}
+        onCancel={() => setDeleting(false)}
+      />
+
       {/* Exercise selector */}
-      {selectingExercise && (
-        <div className="exercise-picker fixed inset-0 z-50 bg-surface-0 flex justify-center animate-fade-in">
-          <div className="picker-content flex h-full w-full max-w-2xl flex-col">
+      <MotionLayer open={selectingExercise} kind="picker" label="选择动作" onRequestClose={()=>setSelectingExercise(false)}>      {selectingExercise && (
+        <div className="exercise-picker fixed inset-0 z-50 bg-surface-0 flex justify-center">
+          <div data-motion-panel className="picker-content flex h-full w-full max-w-2xl flex-col">
           <div className="flex items-center justify-between px-4 h-14 border-b border-border bg-surface-0/80 backdrop-blur-xl">
             <h3 className="text-primary font-semibold">选择动作</h3>
             <button onClick={() => { setSelectingExercise(false); setCustomName('') }} aria-label="关闭" className="p-1.5 rounded-lg active:bg-surface-2 tap">
@@ -686,10 +697,12 @@ export default function SessionDetail() {
         </div>
       )}
 
+</MotionLayer>
+
       {/* Photo Preview */}
-      {previewIdx !== null && (
+      <MotionLayer open={previewIdx !== null} label="训练照片预览" onRequestClose={()=>setPreviewIdx(null)}>      {previewIdx !== null && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center animate-fade-in"
+          className="motion-backdrop fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
           onClick={() => setPreviewIdx(null)}
         >
           <button
@@ -699,12 +712,13 @@ export default function SessionDetail() {
             <X size={24} className="text-white" />
           </button>
           <img
+            data-motion-panel
             src={photos[previewIdx]}
             alt={`训练照片 ${previewIdx + 1}`}
             className="max-w-[90vw] max-h-[85vh] object-contain"
           />
         </div>
-      )}
+      )}</MotionLayer>
     </div>
   )
 }

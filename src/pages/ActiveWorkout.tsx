@@ -1,22 +1,35 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Timer, Trophy, Clock, Dumbbell, ListChecks, Zap, Route, X, Check } from 'lucide-react'
+import { Timer, Trophy, Clock, Dumbbell, ListChecks, Route, ArrowLeft, GripVertical, Plus, Trash2 } from 'lucide-react'
+import type { PointerEvent as RPointerEvent, KeyboardEvent as RKeyboardEvent } from 'react'
 import { db } from '../db'
-import { BODY_PARTS, MAX_RPE, MIN_RPE, type BodyPart, type ExerciseRecord, type SetRecord, type TemplateItem } from '../types'
-import Header from '../components/Header'
-import CheckButton from '../components/CheckButton'
+import { MAX_RPE, MIN_RPE, type BodyPart, type ExerciseRecord, type SetRecord, type TemplateItem } from '../types'
+import ExercisePicker from '../components/ExercisePicker'
+import ConfirmDialog from '../components/ConfirmDialog'
 import NumberWheel from '../components/NumberWheel'
+import SetCheck from '../components/SetCheck'
+import ExerciseRail from '../components/ExerciseRail'
+import RestPanel from '../components/RestPanel'
+import SheetFrame from '../components/SheetFrame'
+import { useAccount } from '../data/accountContext'
+import { updateRestPush } from '../api/restPush'
 import { alertRestDone, notificationPermission, primeAudio, requestNotificationPermission } from '../lib/feedback'
 import { useWakeLock } from '../lib/useWakeLock'
 import { isTooShortToRecord, normalizeSession } from '../lib/session'
 import { normalizeTemplate } from '../lib/template'
-import { appendWorkoutSet, editSetWeight, keyboardWeightPreferred, removeWorkoutSet } from '../lib/workoutEntry'
+import { appendWorkoutSet, editSetWeight, keyboardWeightPreferred, removeWorkoutSet, toggleWorkoutSetType } from '../lib/workoutEntry'
 import { recordsFromTemplate } from '../lib/templateWorkout'
-import { bodyPartMeta } from '../lib/bodyParts'
 import { resolveRestSeconds, clampRestSeconds } from '../lib/rest'
 import { clampRpe, isCountedSet } from '../lib/set'
+import { weekTraining } from '../lib/week'
 import { ensureRecordIds, type WorkoutStorage } from '../data/accountTraining'
+
+type ConfirmState =
+  | { kind: 'finish' }
+  | { kind: 'remove-group'; exIdx: number; setIdx: number }
+  | { kind: 'remove-exercise'; index: number; name: string }
+  | { kind: 'replace-exercise'; index: number; name: string }
 
 const REST_FALLBACK = 150
 const MAX_NOTES_LENGTH = 500
@@ -100,8 +113,13 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
   const timerRef = useRef<number | null>(null)
 
   const [restEndTime, setRestEndTime] = useState<number | null>(null)
-  // 当前展开的动作；其余动作显示摘要。
+  // 当前聚焦动作与当前组；组选择/动作切换都只改这两个值。
   const [focusedExercise, setFocusedExercise] = useState(0)
+  const [selectedSet, setSelectedSet] = useState(0)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [reorderOpen, setReorderOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [weekTrainedDays, setWeekTrainedDays] = useState(0)
   const [distance, setDistance] = useState<string>('')
   // 有氧结束后允许修正时长。存的是「分钟」字符串，和 SessionDetail 的编辑口径一致；
   // 落库时再换算成秒。
@@ -312,6 +330,7 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
             }
           })
         setLastPerf(map)
+        setWeekTrainedDays(weekTraining(all, new Date()).trainedDays)
       })
       .catch(() => {
         // 读历史失败不应该影响正在进行的训练
@@ -320,6 +339,56 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
       cancelled = true
     }
   }, [sessionId, storage])
+
+  // 初始焦点：第一个还有未完成组的动作/组；只初始化一次，之后以用户选择为准。
+  const selectionReady = useRef(false)
+  useEffect(() => {
+    if (!loaded || selectionReady.current || !exercises.length) return
+    selectionReady.current = true
+    const exerciseIndex = exercises.findIndex(exercise => exercise.sets.some(set => !set.completed))
+    const index = exerciseIndex === -1 ? 0 : exerciseIndex
+    const setIndex = exercises[index]?.sets.findIndex(set => !set.completed) ?? 0
+    setFocusedExercise(index)
+    setSelectedSet(Math.max(0, setIndex))
+  }, [loaded, exercises])
+
+  const exercisesRef = useRef(exercises)
+  const focusedRef = useRef(focusedExercise)
+  const selectedSetRef = useRef(selectedSet)
+  useEffect(() => {
+    exercisesRef.current = exercises
+    focusedRef.current = focusedExercise
+    selectedSetRef.current = selectedSet
+  }, [exercises, focusedExercise, selectedSet])
+
+  // 休息自然结束或跳过之后，焦点移到第一个未完成组；不自动开始下一次休息。
+  const advanceAfterRest = useCallback(() => {
+    const list = exercisesRef.current
+    if (!list.length) return
+    const exerciseIndex = Math.min(focusedRef.current, list.length - 1)
+    const exercise = list[exerciseIndex]
+    const next = exercise?.sets.findIndex(set => !set.completed)
+    if (next !== undefined && next >= 0) { setSelectedSet(next); return }
+    const nextExercise = list.findIndex((item, index) => index > exerciseIndex && item.sets.some(set => !set.completed))
+    if (nextExercise >= 0) {
+      setFocusedExercise(nextExercise)
+      setSelectedSet(Math.max(0, list[nextExercise].sets.findIndex(set => !set.completed)))
+    }
+  }, [])
+  const restWasActive = useRef(false)
+  useEffect(() => {
+    if (restRemaining > 0) { restWasActive.current = true; return }
+    if (!restWasActive.current) return
+    restWasActive.current = false
+    advanceAfterRest()
+  }, [restRemaining, advanceAfterRest])
+
+  // 不足 1 分钟的力量训练在账号模式下不立即 cancel：先让说明页可见，
+  // 离开说明页（返回/后退/关闭）时再删除这条空训练。
+  useEffect(() => {
+    if (!accountMode || discardedSeconds === null || !sessionId) return
+    return () => { void storage.sessions.delete(sessionId).catch(() => {}) }
+  }, [accountMode, discardedSeconds, sessionId, storage])
 
   const formatTime = (seconds: number) => {
     const h = Math.floor(seconds / 3600)
@@ -355,12 +424,6 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
     if (accountMode) save()
     else notesTimerRef.current = window.setTimeout(save, 400)
   }, [sessionId, storage, accountMode, reportSaveError])
-
-  const formatRestTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60)
-    const s = seconds % 60
-    return `${m}:${s.toString().padStart(2, '0')}`
-  }
 
   const startRest = (seconds: number) => {
     // 这里是从点击事件同步调用的，而 iOS 只允许在用户手势里解锁音频，
@@ -404,6 +467,11 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
     )
     // 热身组不触发休息——它本来就不该按正式组的节奏走。
     if (!wasCompleted && !exercises[exIdx].sets[setIdx].warmup) startRest(restFor(exIdx))
+    // 热身没有休息条，完成后直接移到该动作下一个未完成组，避免主操作停在“取消完成”。
+    if (!wasCompleted && exercises[exIdx].sets[setIdx].warmup) {
+      const next = exercises[exIdx].sets.findIndex((set, index) => index !== setIdx && !set.completed)
+      if (next >= 0) setSelectedSet(next)
+    }
   }
 
   const updateSet = (exIdx: number, setIdx: number, field: 'weight' | 'reps' | 'rpe', value: number | undefined) => {
@@ -421,13 +489,7 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
   // 回看时能看出当天开了多少组空杆热身。
   const toggleWarmup = (exIdx: number, setIdx: number) => {
     if (finished) return
-    setExercises(
-      exercises.map((ex, i) =>
-        i === exIdx
-          ? { ...ex, sets: ex.sets.map((s, j) => j === setIdx ? { ...s, warmup: !s.warmup } : s).sort((a, b) => Number(!!b.warmup) - Number(!!a.warmup)) }
-          : ex
-      )
-    )
+    setExercises(exercises.map((ex, i) => i === exIdx ? toggleWorkoutSetType(ex, setIdx) : ex))
   }
 
   const addSet = (exIdx: number, warmup = false) => {
@@ -439,31 +501,108 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
     if (finished) return
     const group = exercises[exIdx]?.sets[setIdx]
     if (!group) return
-    if ((group.completed || group.weight != null || group.rpe != null) && !window.confirm('这一组已有记录，仍要移除？其他组保持不变。')) return
+    if (group.completed || group.weight != null || group.rpe != null) { setConfirm({ kind: 'remove-group', exIdx, setIdx }); return }
     setExercises(exercises.map((ex, i) => i === exIdx ? removeWorkoutSet(ex, setIdx) : ex))
-  }
-
-  const removeSet = (exIdx: number) => {
-    const sets = exercises[exIdx]?.sets ?? []
-    if (sets.filter(set => !set.warmup).length <= 1) return
-    const index = sets.map(set => !set.warmup).lastIndexOf(true)
-    removeGroup(exIdx, index)
+    setSelectedSet(Math.max(0, setIdx - 1))
   }
 
   const removeExercise = (exIdx: number) => {
     if (finished) return
-    if (!window.confirm(`从本次训练移除“${exercises[exIdx].exerciseName}”及其组记录？动作库和模板不会改变。`)) return
-    setFocusedExercise(Math.max(0, focusedExercise - (exIdx <= focusedExercise ? 1 : 0)))
-    setExercises(exercises.filter((_, i) => i !== exIdx))
+    setMoreOpen(false)
+    setConfirm({ kind: 'remove-exercise', index: exIdx, name: exercises[exIdx].exerciseName })
   }
 
   const allExercises = useLiveQuery(() => storage.exercises.toArray(), [storage]) ?? []
   const [selectingExercise, setSelectingExercise] = useState(false)
   const [replacingExercise, setReplacingExercise] = useState<number | null>(null)
-  const [selectTab, setSelectTab] = useState<BodyPart>('肩')
-  const [customName, setCustomName] = useState('')
 
-  const filteredExercises = allExercises.filter(e => e.bodyPart === selectTab && typeof e.name === 'string' && e.name.toLowerCase().includes(customName.trim().toLowerCase()))
+  // ---- 拖拽排序、确认弹层（B2 重构）----
+  const [reorderAnnounce, setReorderAnnounce] = useState('')
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const dragStartRef = useRef<{ index: number; startY: number; heights: number[]; gap: number } | null>(null)
+  const [drag, setDrag] = useState<{ index: number; target: number; dy: number; heights: number[]; gap: number } | null>(null)
+
+  const startDrag = (event: RPointerEvent<HTMLElement>, index: number) => {
+    if (finished) return
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])
+    if (rows.length < 2) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const boxes = rows.map(row => row.getBoundingClientRect())
+    const heights = boxes.map(box => box.height)
+    const gap = boxes.length > 1 ? Math.max(0, boxes[1].top - boxes[0].bottom) : 0
+    dragStartRef.current = { index, startY: event.clientY, heights, gap }
+    setDrag({ index, target: index, dy: 0, heights, gap })
+  }
+  const moveDrag = (event: RPointerEvent<HTMLElement>) => {
+    const start = dragStartRef.current
+    if (!start) return
+    const dy = event.clientY - start.startY
+    // 目标槽位：被拖行的中心落到哪一行就排到那一行
+    let cursor = 0
+    const centers = start.heights.map(height => { const center = cursor + height / 2; cursor += height + start.gap; return center })
+    const dragged = centers[start.index] + dy
+    let target = 0
+    for (let i = 0; i < centers.length; i += 1) if (dragged > centers[i]) target = i
+    setDrag({ index: start.index, target, dy, heights: start.heights, gap: start.gap })
+  }
+  const endDrag = () => {
+    const current = drag
+    dragStartRef.current = null
+    setDrag(null)
+    if (!current || current.target === current.index) return
+    const next = [...exercises]
+    const [moved] = next.splice(current.index, 1)
+    next.splice(current.target, 0, moved)
+    setExercises(next)
+    if (focusedExercise === current.index) setFocusedExercise(current.target)
+    else if (focusedExercise > current.index && focusedExercise <= current.target) setFocusedExercise(focusedExercise - 1)
+    else if (focusedExercise < current.index && focusedExercise >= current.target) setFocusedExercise(focusedExercise + 1)
+    setReorderAnnounce(`已移到第 ${current.target + 1} 位`)
+  }
+  const cancelDrag = () => { dragStartRef.current = null; setDrag(null) }
+  const keyboardMove = (event: RKeyboardEvent<HTMLElement>, index: number) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    const target = event.key === 'ArrowUp' ? index - 1 : index + 1
+    if (target < 0 || target >= exercises.length) return
+    const next = [...exercises]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved)
+    setExercises(next)
+    if (focusedExercise === index) setFocusedExercise(target)
+    else if (focusedExercise > index && focusedExercise <= target) setFocusedExercise(focusedExercise - 1)
+    else if (focusedExercise < index && focusedExercise >= target) setFocusedExercise(focusedExercise + 1)
+    setReorderAnnounce(`已移到第 ${target + 1} 位`)
+  }
+
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null)
+
+  // 后台休息提醒：休息结束时把时间点同步给服务端（仅账号模式可用）
+  const { user } = useAccount()
+  const pushAccount = user?.id
+  const pushEnabled = Boolean(pushAccount && sessionId)
+  const [pushIssue, setPushIssue] = useState('')
+  const [pushConfirmed, setPushConfirmed] = useState<string | null>(null)
+  useEffect(() => {
+    if (!pushAccount || !sessionId) return
+    if (restEndTime == null) { void updateRestPush(pushAccount, sessionId, undefined).catch(() => {}) ; return }
+    void updateRestPush(pushAccount, sessionId, restEndTime)
+      .then(() => { setPushIssue(''); setPushConfirmed(String(restEndTime)) })
+      .catch(() => setPushIssue('后台提醒同步失败，锁屏后可能收不到提醒'))
+  }, [pushAccount, sessionId, restEndTime])
+
+  const abandonWorkout = async () => {
+    if (!sessionId) return
+    try {
+      await storage.sessions.delete(sessionId)
+      if (pushAccount) void updateRestPush(pushAccount, sessionId, undefined).catch(() => {})
+      navigate(homePath, { replace: true })
+    } catch {
+      setStorageError('放弃失败，请重试；本次记录仍保留在本机。')
+    }
+  }
+
 
   const addExerciseFromLib = (exerciseId: string, exerciseName: string) => {
     if (finished) return
@@ -471,24 +610,24 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
     if (replacingExercise != null) {
       setExercises(exercises.map((ex, i) => i === replacingExercise ? record : ex))
       setFocusedExercise(replacingExercise)
+      setSelectedSet(0)
       setReplacingExercise(null)
     } else {
       setFocusedExercise(exercises.length)
+      setSelectedSet(0)
       setExercises([...exercises, record])
     }
     setSelectingExercise(false)
   }
 
-  const addCustomExercise = async () => {
+  const addCustomExercise = async (name: string, part: string) => {
     if (finished) return
-    const n = customName.trim()
+    const n = name.trim()
     if (!n) return
     try {
-
-    const id = await ensureCustomExercise(storage, n, selectTab)
-    addExerciseFromLib(id, n)
-    setCustomName('')
-    setSelectingExercise(false)
+      const id = await ensureCustomExercise(storage, n, (part || '肩') as BodyPart)
+      addExerciseFromLib(id, n)
+      setSelectingExercise(false)
     } catch (error) { setStorageError(error instanceof Error ? error.message : '动作保存失败，请重试') }
   }
 
@@ -509,7 +648,9 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
     // 休息日不走这条路径——它在 Home 就以 finished: true 建好，直接进详情页。
     // 有氧豁免：爬几趟楼梯就是几十秒，把记录删掉反而是丢数据（用户要能事后手改时长）。
     if (isTooShortToRecord(duration, { aerobic: session?.aerobic === true })) {
-      await storage.sessions.delete(sessionId)
+      // 账号模式的删除会标记 CANCELLED，父级 gate 会先卸载本页，导致“未记录”说明页看不到。
+      // 先保留到用户离开说明页时再删除；本地模式仍然立即删除。
+      if (!accountMode) await storage.sessions.delete(sessionId)
       setDiscardedSeconds(duration)
       setFinished(true)
       return
@@ -556,7 +697,7 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
   if (discardedSeconds !== null) {
     return (
       <div className="min-h-screen bg-surface-0 flex flex-col">
-        <Header title="未记录" />
+        <header className="summary-top"><div><span>未记录</span><small>本次训练未保存</small></div></header>
         <div className="flex-1 px-8 flex flex-col items-center justify-center text-center">
           <div className="w-16 h-16 rounded-full bg-surface-1 border border-border flex items-center justify-center mb-5">
             <Timer size={26} className="text-muted" />
@@ -602,328 +743,375 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
   const completedExercises = exercises.filter((ex) => ex.sets.some(isCountedSet))
   const progress = totalSets > 0 ? (completedSets / totalSets) * 100 : 0
 
+  const activeExIdx = Math.min(focusedExercise, Math.max(0, exercises.length - 1))
+  const activeExercise = exercises[activeExIdx]
+  const activeSetIdx = Math.min(selectedSet, Math.max(0, (activeExercise?.sets.length ?? 1) - 1))
+  const currentSet = activeExercise?.sets[activeSetIdx]
+  const currentPrev = activeExercise ? (lastPerf[activeExercise.exerciseId] ?? lastPerf[activeExercise.exerciseName]) : undefined
+  const currentDone = activeExercise?.sets.filter(set => set.completed).length ?? 0
+  const allSetsDone = totalSets > 0 && completedSets === totalSets
+  // 已完成组常驻展示：热身在前、正式组按「第几组」编号，和上方组轨道一致。
+  const doneSetRows = (activeExercise?.sets ?? []).flatMap((set, index) => set.completed
+    ? [{ set, index, workingNumber: (activeExercise?.sets ?? []).slice(0, index + 1).filter(item => !item.warmup).length }]
+    : [])
+  const lastDoneSet = doneSetRows.at(-1)?.set
+  const lastDoneSetLabel = lastDoneSet
+    ? `${lastDoneSet.weight == null ? '—' : lastDoneSet.weight}kg × ${lastDoneSet.reps ?? '—'}`
+    : undefined
+
+  const selectExercise = (index: number) => {
+    if (finished) return
+    setFocusedExercise(index)
+    const firstOpen = exercises[index]?.sets.findIndex(set => !set.completed) ?? -1
+    setSelectedSet(firstOpen >= 0 ? firstOpen : 0)
+  }
+  const selectSet = (index: number) => {
+    if (finished) return
+    setSelectedSet(index)
+  }
+  const addSetAndSelect = () => {
+    if (finished || !activeExercise) return
+    const next = activeExercise.sets.length
+    addSet(activeExIdx)
+    setSelectedSet(next)
+  }
+  const requestReplace = () => {
+    if (finished || !activeExercise) return
+    setMoreOpen(false)
+    const hasInput = activeExercise.sets.some(set => set.completed || set.weight != null || set.rpe != null)
+    if (hasInput) { setConfirm({ kind: 'replace-exercise', index: activeExIdx, name: activeExercise.exerciseName }); return }
+    setReplacingExercise(activeExIdx)
+    setSelectingExercise(true)
+  }
+  const restActive = restRemaining > 0 && !finished
+  const primary = restActive
+    ? { label: '结束休息', action: skipRest }
+    : !exercises.length
+      ? { label: '结束训练', action: () => setConfirm({ kind: 'finish' }) }
+      : !currentSet
+        ? { label: '加一组', action: addSetAndSelect }
+        : allSetsDone
+          ? { label: '结束训练', action: () => setConfirm({ kind: 'finish' }) }
+          : currentSet.completed
+            ? { label: '取消完成', action: () => toggleSet(activeExIdx, activeSetIdx) }
+            : { label: '完成本组', action: () => toggleSet(activeExIdx, activeSetIdx) }
+
   if (showSummary) {
     return (
-      <div className="ui-page workout-summary">
-        <Header title="训练回顾" />
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 md:px-8">
+      <div className="lift-page workout-summary">
+        <header className="summary-top">
+          <div><span>训练回顾</span><small>返回后可查看训练记录</small></div>
+          <button type="button" onClick={() => navigate(homePath)}>关闭</button>
+        </header>
+        <div className="summary-content">
           {storageError && <p role="alert" className="ui-notice text-red-500">{storageError}</p>}
           <section className="summary-heading"><span className="plan-symbol"><Trophy size={28} /></span><p className="ui-eyebrow mt-5">本次训练已结束</p><h2 className="mt-2 text-3xl font-semibold">完成，收下今天的积累。</h2><p className="mt-3 text-sm text-secondary">{session.templateName || '自由训练'} · {new Date(session.date).toLocaleDateString('zh-CN')}</p></section>
           <div className={`summary-metrics ${isAerobic ? 'summary-aerobic' : ''}`}>
             <div><Clock size={18} /><span>训练时长</span>{isAerobic ? <label className="summary-value"><input aria-label="有氧时长（分钟）" type="number" inputMode="numeric" min="0" value={durationInput} disabled={accountMode} onChange={e => setDurationInput(e.target.value)} onBlur={() => saveAerobicField('duration', durationInput)} placeholder="0" /><small>分钟</small></label> : <strong>{formatTime(elapsed)}</strong>}</div>
             {isAerobic ? <div><Route size={18} /><span>完成距离</span><label className="summary-value"><input aria-label="有氧距离（公里）" type="number" inputMode="decimal" value={distance} disabled={accountMode} onChange={e => setDistance(e.target.value)} onBlur={() => saveAerobicField('distance', distance)} placeholder="0" step="0.1" /><small>km</small></label></div> : <><div><Dumbbell size={18} /><span>完成动作</span><strong>{completedExercises.length}<small>个</small></strong></div><div><ListChecks size={18} /><span>有效工作组</span><strong>{workingSets}<small>组</small></strong></div></>}
           </div>
+          {isAerobic && accountMode && <p className="summary-note">已保存到训练记录（不足 1 分钟也会保留）。同步完成后可在「历史」打开这条记录修改时长与距离。</p>}
           {!isAerobic && <section><div className="mb-3 flex items-center justify-between"><h3 className="ui-section-title">训练明细</h3><span className="text-xs text-secondary">仅展示有效工作组</span></div><div className="space-y-3">{exercises.filter(ex => ex.sets.some(isCountedSet)).map((ex, idx) => {
             const doneSets = ex.sets.filter(isCountedSet)
             return <article key={ex.id ?? idx} className="ui-panel"><div className="mb-4 flex items-center justify-between gap-3"><h4 className="font-semibold">{ex.exerciseName}</h4><span className="text-xs text-accent-light">{ex.sets.some(set => set.warmup) && <span className="mr-2 text-secondary">热身 {ex.sets.filter(set => set.warmup).length}</span>}{doneSets.length} 工作组</span></div><div className="summary-set-row text-xs text-secondary"><span>组</span><span>重量 kg</span><span>次数</span><span>RPE</span></div>{doneSets.map((set, i) => <div key={set.id ?? i} className="summary-set-row border-t border-border text-sm tabular-nums"><span className="text-secondary">{i + 1}</span><span>{set.weight ?? '—'}</span><span>{set.reps ?? '—'}</span><span>{set.rpe ?? '—'}</span></div>)}</article>
           })}</div>{!workingSets && <p className="ui-panel text-sm text-secondary">本次没有有效工作组，可在训练记录中核对详情。</p>}</section>}
-          <div className="flex flex-wrap gap-3"><button className="ui-primary flex-1" onClick={() => navigate(homePath)}>返回{accountMode ? '账号训练' : '训练首页'}</button>{!accountMode && <button className="ui-secondary flex-1" onClick={() => navigate('/history')}>查看历史记录</button>}</div>
+          <div className="flex flex-wrap gap-3"><button className="ui-primary flex-1" onClick={() => navigate(homePath)}>返回{accountMode ? '今日' : '训练首页'}</button><button className="ui-secondary flex-1" onClick={() => navigate('/history')}>查看历史记录</button></div>
         </div>
       </div>
     )
   }
 
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate(homePath, { replace: true })
+  }
+
+  const removeSelectedSet = () => {
+    if (!activeExercise) return
+    removeGroup(activeExIdx, activeSetIdx)
+  }
+  const restNote = pushEnabled
+    ? pushIssue || (pushConfirmed === String(restEndTime) ? '后台提醒已安排' : '后台提醒同步中')
+    : notifState !== 'granted'
+      ? '锁屏或后台提醒受浏览器限制'
+      : undefined
+
   return (
-    <div className="min-h-screen bg-surface-0 pb-64">
-      <Header
-        title={session.templateName ?? '训练中'}
-        showBack
-        rightAction={
-          <div className="flex items-center gap-1.5 text-secondary text-xs font-mono bg-surface-2 px-2.5 py-1 rounded-lg">
-            <Timer size={13} className="text-accent-light" />
-            {formatTime(elapsed)}
+    <div className="lift-page">
+      <header className="lift-bar">
+        <div className="lift-bar-top">
+          <button type="button" className="lift-icon" aria-label="返回" onClick={goBack}><ArrowLeft size={18} /></button>
+          <div className="lift-title">
+            <span>{session.templateName?.trim() || '训练中'}</span>
+            <small>{isAerobic ? '有氧训练' : '力量训练'}</small>
           </div>
-        }
-      />
-
-      {storageError && <p role="alert" className="p-4 text-sm text-red-500">{storageError}</p>}
-
-      {!isAerobic && (
-        <div className="px-4 py-3.5 border-b border-border">
-          <div className="flex items-center justify-between text-xs mb-2.5">
-            <span className="text-secondary tabular-nums">{completedSets}/{totalSets} 组</span>
-            <span className="text-secondary">
-              {exercises.filter((ex) => ex.sets.every((s) => s.completed)).length}/{exercises.length} 完成
-            </span>
-          </div>
-          <div className="h-2 bg-surface-2 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-accent rounded-full transition-[width] duration-150"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
+          {!isAerobic && <button type="button" className="lift-icon" aria-label="更多训练操作" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}><span aria-hidden="true">⋯</span></button>}
         </div>
-      )}
+        <div className="lift-stats">
+          {!isAerobic && <div><b>{weekTrainedDays}<small>天</small></b><span>本周训练</span></div>}
+          {!isAerobic && <div><b>{completedSets}<small>/{totalSets}</small></b><span>已完成组</span></div>}
+          <div><b>{formatTime(elapsed)}</b><span>计时</span></div>
+        </div>
+        {!isAerobic && <div className="lift-progress" role="progressbar" aria-label="训练进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{ width: `${progress}%` }} /></div>}
+      </header>
+
+      {storageError && <p role="alert" className="lift-error">{storageError}</p>}
 
       {isAerobic ? (
-        <div className="flex-1 flex flex-col items-center justify-center px-4 py-20">
-          <div className="relative w-48 h-48 mb-8">
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-              <circle cx="50" cy="50" r="43" fill="none" stroke="var(--color-surface-2)" strokeWidth="5" />
-              <circle
-                cx="50" cy="50" r="43" fill="none"
-                stroke="url(#timerGradient)"
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={`${2 * Math.PI * 43}`}
-                strokeDashoffset="0"
-                className="transition-all duration-1000 ease-linear"
-              />
-              <defs>
-                <linearGradient id="timerGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="100%" stopColor="#34d399" />
-                </linearGradient>
-              </defs>
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <p className="text-primary text-4xl font-bold font-mono tracking-tight">
-                {formatTime(elapsed)}
-              </p>
-            </div>
-          </div>
-        </div>
+        <main className="lift-aerobic">
+          <p>有氧训练</p>
+          <b role="timer" aria-label="训练时长">{formatTime(elapsed)}</b>
+          <small>{accountMode ? '结束后保存；不足 1 分钟也会保留' : '结束后可修正时长与距离'}</small>
+        </main>
       ) : (
-        <div className="px-4 py-4 space-y-5">
-          {exercises.map((ex, exIdx) => {
-            const allDone = ex.sets.every((s) => s.completed)
-            const prev = lastPerf[ex.exerciseId] ?? lastPerf[ex.exerciseName]
-            return (
-              <div key={exIdx} className={`bg-surface-1 rounded-2xl p-4 border shadow-card transition-colors duration-300 ${allDone ? 'border-accent/30' : 'border-border'}`}>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors duration-300 ${allDone ? 'bg-accent/20' : 'bg-surface-2'}`}>
-                      <span className={`text-xs font-bold ${allDone ? 'text-accent-light' : 'text-secondary'}`}>{exIdx + 1}</span>
-                    </div>
-                    <div>
-                      <h3><button className={`min-h-11 text-left font-semibold text-sm ${allDone ? 'text-accent-light' : 'text-primary'}`} aria-expanded={focusedExercise === exIdx} onClick={() => setFocusedExercise(exIdx)}>{ex.exerciseName}<span className="ml-2 text-xs font-normal text-secondary">{focusedExercise === exIdx ? '记录中' : '展开'}</span></button></h3>
-                      <p className="text-muted text-[10px] mt-0.5">
-                        {ex.sets.filter(s => s.completed).length}/{ex.sets.length} 组
-                      </p>
-                      {prev && (
-                        <p className="text-muted/80 text-[10px] mt-0.5 max-w-[190px] truncate">
-                          上次 {daysAgoLabel(prev.date)}：{formatPrevSets(prev.sets)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
+        <main className="lift-main">
+          {exercises.length > 0 && <ExerciseRail exercises={exercises} focused={activeExIdx} onSelect={selectExercise} />}
 
+          {activeExercise ? (
+            <section className="lift-focus" aria-label="当前动作">
+              <div className="lift-focus-head">
+                <span className="lift-index">{String(activeExIdx + 1).padStart(2, '0')}</span>
+                <div>
+                  <h1>{activeExercise.exerciseName}</h1>
+                  {currentPrev && <p>上次 {daysAgoLabel(currentPrev.date)} · {formatPrevSets(currentPrev.sets)}</p>}
                 </div>
-
-                <div hidden={focusedExercise !== exIdx}>
-                {/* 最后一列必须定宽，不能写 auto：表头这格是空 span（宽 0），数据行那格是
-                    CheckButton（44px），用 auto 会让同一套 grid-cols 算出两套列宽——
-                    RPE 列整体右移 36px，标题和下面的格子对不上（实测 deltaCenter=36）。
-                    表头统一 text-center，与各列居中的内容对齐。 */}
-                <div className="grid grid-cols-[1.5rem_minmax(0,1.4fr)_minmax(0,1fr)_2.75rem_2.75rem] gap-1 items-center text-[10px] text-muted mb-1.5 px-0.5 uppercase tracking-wider text-center">
-                  <span>组</span>
-                  <span>重量</span>
-                  <span>次数</span>
-                  <span>RPE</span>
-                  <span />
-                </div>
-
-                {ex.sets.map((set, setIdx) => (
-                  <div key={set.id ?? setIdx}>
-                  <div
-                    className={`grid grid-cols-[1.5rem_minmax(0,1.4fr)_minmax(0,1fr)_2.75rem_2.75rem] gap-1 items-center py-2 px-0.5 rounded-xl transition-colors duration-200 ${
-                      set.warmup ? 'bg-amber-500/[0.05]' : set.completed ? 'bg-accent/[0.06]' : ''
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleWarmup(exIdx, setIdx)}
-                      disabled={finished}
-                      aria-pressed={set.warmup === true}
-                      aria-label={set.warmup ? `取消第 ${setIdx + 1} 组的热身标记` : `把第 ${setIdx + 1} 组标为热身`}
-                      className={`min-h-11 w-full rounded-md flex items-center justify-center text-[10px] font-mono transition-colors tap disabled:opacity-40 ${
-                        set.warmup
-                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold'
-                          : set.completed ? 'text-accent-light font-bold' : 'text-muted'
-                      }`}
-                    >
-                      {set.warmup ? '热' : ex.sets.slice(0, setIdx + 1).filter(row => !row.warmup).length}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWheel({ exIdx, setIdx, field: 'weight' })}
-                      disabled={finished}
-                      aria-label={`第 ${setIdx + 1} 组重量`}
-                      className="relative min-h-11 bg-surface-2 text-primary text-center py-2 pr-6 rounded-lg text-sm border border-border transition-colors disabled:opacity-40 font-mono tap min-w-0 w-full"
-                    >
-                      {set.weight ?? <span className="text-muted">-</span>}
-                      <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted text-[10px] pointer-events-none">kg</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWheel({ exIdx, setIdx, field: 'reps' })}
-                      disabled={finished}
-                      aria-label={`第 ${setIdx + 1} 组次数`}
-                      className="min-h-11 bg-surface-2 text-primary text-center py-2 rounded-lg text-sm border border-border transition-colors disabled:opacity-40 font-mono tap min-w-0"
-                    >
-                      {set.reps ?? <span className="text-muted">-</span>}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWheel({ exIdx, setIdx, field: 'rpe' })}
-                      disabled={finished}
-                      aria-label={`第 ${setIdx + 1} 组 RPE`}
-                      className="min-h-11 bg-surface-2 text-primary text-center py-2 rounded-lg text-xs border border-border transition-colors disabled:opacity-40 font-mono tap min-w-0"
-                    >
-                      {set.rpe ?? <span className="text-muted text-[10px]">RPE</span>}
-                    </button>
-                    <div className="flex justify-center">
-                      <CheckButton checked={set.completed} label={`${ex.exerciseName}第${setIdx + 1}组${set.completed ? '取消完成' : '完成'}`} disabled={finished} onClick={() => toggleSet(exIdx, setIdx)} />
-                    </div>
-                  </div>
-                  {set.warmup && !finished && <button className="min-h-11 px-2 text-xs text-secondary" aria-label={`移除${ex.exerciseName}第${setIdx + 1}个热身组`} onClick={() => removeGroup(exIdx, setIdx)}>移除此热身组</button>}
-                  </div>
-                ))}
-                {!finished && <div className="mt-3 grid grid-cols-2 gap-2"><button className="ui-secondary" onClick={() => addSet(exIdx, true)}>+ 热身组</button><button className="ui-secondary" onClick={() => addSet(exIdx)}>+ 工作组</button></div>}
-                {!finished && <details className="mt-2 text-xs text-secondary"><summary className="min-h-11 cursor-pointer py-3">动作选项</summary><div className="flex flex-wrap gap-2"><button className="ui-secondary" aria-label={`${ex.exerciseName}减少一组`} onClick={() => removeSet(exIdx)} disabled={ex.sets.filter(s => !s.warmup).length <= 1}>移除最后工作组</button><button className="min-h-11 px-2 text-xs text-secondary" onClick={() => {
-                  const hasInput = ex.sets.some(s => s.completed || s.weight != null || s.rpe != null)
-                  if (hasInput && !window.confirm('替换后会清空本动作的组记录，模板与动作库不变，是否继续？')) return
-                  setReplacingExercise(exIdx)
-                  setSelectingExercise(true)
-                }}>替换本次动作</button>
-                  <button
-                    onClick={() => removeExercise(exIdx)}
-                    className="text-red-500 dark:text-red-400 text-xs min-h-11 mt-2 px-2 py-1 rounded-lg active:bg-red-500/10 transition-colors"
-                  >
-                    移除本次动作
-                  </button>
-                </div></details>}
-                </div>
+                <span className="lift-count">{currentDone}/{activeExercise.sets.length} 组</span>
               </div>
-            )
-          })}
 
-          {!finished && (
-            <button
-              onClick={() => { setReplacingExercise(null); setSelectingExercise(true) }}
-              className="w-full py-3.5 border border-dashed border-surface-3 rounded-2xl text-secondary text-sm active:bg-surface-1 transition-colors tap-soft"
-            >
-              + 添加动作
-            </button>
+              <div className="lift-fields">
+                <button
+                  type="button"
+                  className="lift-field"
+                  disabled={!currentSet || finished}
+                  aria-label={`第 ${activeSetIdx + 1} 组重量`}
+                  onClick={() => currentSet && setWheel({ exIdx: activeExIdx, setIdx: activeSetIdx, field: 'weight' })}
+                >
+                  <span>重量</span>
+                  <b className={currentSet?.weight == null ? 'is-empty' : undefined}>{currentSet?.weight == null ? '—' : currentSet.weight}<small>kg</small></b>
+                </button>
+                <button
+                  type="button"
+                  className="lift-field"
+                  disabled={!currentSet || finished}
+                  aria-label={`第 ${activeSetIdx + 1} 组次数`}
+                  onClick={() => currentSet && setWheel({ exIdx: activeExIdx, setIdx: activeSetIdx, field: 'reps' })}
+                >
+                  <span>次数</span>
+                  <b className={currentSet?.reps == null ? 'is-empty' : undefined}>{currentSet?.reps ?? '—'}</b>
+                </button>
+              </div>
+
+              <div className="lift-meta">
+                <button
+                  type="button"
+                  className={`lift-chip${currentSet?.rpe != null ? ' is-on' : ''}`}
+                  disabled={!currentSet || finished}
+                  onClick={() => currentSet && setWheel({ exIdx: activeExIdx, setIdx: activeSetIdx, field: 'rpe' })}
+                >RPE {currentSet?.rpe ?? '—'}</button>
+                <button
+                  type="button"
+                  className={`lift-chip${currentSet?.warmup ? ' is-on' : ''}`}
+                  disabled={!currentSet || finished}
+                  aria-pressed={currentSet?.warmup === true}
+                  onClick={() => currentSet && toggleWarmup(activeExIdx, activeSetIdx)}
+                >{currentSet?.warmup ? '热身组' : '正式组'}</button>
+                <SetCheck
+                  checked={currentSet?.completed === true}
+                  disabled={!currentSet || finished}
+                  label={`${activeExercise.exerciseName}第${activeSetIdx + 1}组${currentSet?.completed ? '取消完成' : '完成'}`}
+                  onClick={() => currentSet && toggleSet(activeExIdx, activeSetIdx)}
+                />
+              </div>
+
+              <div className="set-rail" aria-label="组选择">
+                {activeExercise.sets.map((set, index) => {
+                  const workingNumber = activeExercise.sets.slice(0, index + 1).filter(item => !item.warmup).length
+                  return <button
+                    key={set.id ?? index}
+                    type="button"
+                    className={`set-chip${index === activeSetIdx ? ' is-active' : ''}${set.completed ? ' is-done' : ''}${set.warmup ? ' is-warmup' : ''}`}
+                    aria-pressed={index === activeSetIdx}
+                    aria-label={`第 ${index + 1} 组${set.completed ? '，已完成' : ''}${set.warmup ? '，热身' : ''}`}
+                    onClick={() => selectSet(index)}
+                  >
+                    <span>{set.warmup ? '热' : workingNumber}</span>
+                    {set.completed && <i aria-hidden="true" />}
+                  </button>
+                })}
+                {!finished && <button type="button" className="set-chip set-chip-add" aria-label={`给${activeExercise.exerciseName}添加一组`} onClick={addSetAndSelect}><Plus size={15} /></button>}
+              </div>
+
+              {/* 已完成的组常驻列在下方：一眼看清这场动作做了几组、每组多少，也能点进去改或直接删。 */}
+              <div className="done-sets" aria-label={`${activeExercise.exerciseName}已完成的组`}>
+                <div className="done-sets-head">
+                  <span>已完成 {doneSetRows.length} 组</span>
+                  {lastDoneSetLabel && <small>最近 {lastDoneSetLabel}</small>}
+                </div>
+                {doneSetRows.length > 0 ? (
+                  <ul className="done-set-list">
+                    {doneSetRows.map(row => <li key={row.index}>
+                      <button
+                        type="button"
+                        className={`done-set${row.index === activeSetIdx ? ' is-active' : ''}${row.set.warmup ? ' is-warmup' : ''}`}
+                        onClick={() => selectSet(row.index)}
+                        disabled={finished}
+                        aria-label={`第 ${row.index + 1} 组，${row.set.warmup ? '热身，' : ''}${row.set.weight ?? '未填'} 公斤 ${row.set.reps ?? '未填'} 次，点击编辑`}
+                      >
+                        <small>{row.set.warmup ? '热' : row.workingNumber}</small>
+                        <b>{row.set.weight == null ? '—' : row.set.weight}<i>kg</i></b>
+                        <span>×</span>
+                        <b>{row.set.reps == null ? '—' : row.set.reps}<i>次</i></b>
+                      </button>
+                      {!finished && <button
+                        type="button"
+                        className="done-set-delete"
+                        onClick={() => removeGroup(activeExIdx, row.index)}
+                        aria-label={`删除第 ${row.index + 1} 组`}
+                      ><Trash2 size={14} /></button>}
+                    </li>)}
+                  </ul>
+                ) : (
+                  <p className="done-sets-empty">完成一组后，这一组会留在这里</p>
+                )}
+              </div>
+
+              <div className="lift-actions">
+                <button type="button" onClick={removeSelectedSet} disabled={!currentSet || finished || activeExercise.sets.length <= 1}>删除本组</button>
+                <button type="button" onClick={() => setMoreOpen(true)}>更多</button>
+                <button type="button" onClick={() => setNotesOpen(value => !value)}>{notesOpen ? '收起备注' : '备注'}</button>
+              </div>
+            </section>
+          ) : (
+            <section className="lift-empty">
+              <p>这次训练还没有动作</p>
+              <button type="button" className="ui-secondary" onClick={() => { setReplacingExercise(null); setSelectingExercise(true) }}>添加第一个动作</button>
+            </section>
           )}
 
-          {/* 训练备注。当场记下「今天肩不舒服」「换了器械」，
-              回看重量下滑时能对上原因——事后想不起来是常事。 */}
-          <div className="bg-surface-1 rounded-2xl p-4 border border-border shadow-card">
-            <h3 className="text-primary font-semibold text-sm mb-2.5">训练备注</h3>
+          {notesOpen && <section className="lift-notes" aria-label="训练备注">
+            <div className="lift-notes-head"><h2>训练备注</h2><button type="button" onClick={() => setNotesOpen(false)}>收起</button></div>
             <textarea
               value={notesInput}
-              onChange={(e) => {
-                const text = e.target.value.slice(0, MAX_NOTES_LENGTH)
+              onChange={(event) => {
+                const text = event.target.value.slice(0, MAX_NOTES_LENGTH)
                 setNotesInput(text)
                 if (accountMode) saveNotes(text)
               }}
               onBlur={() => saveNotes(notesInput)}
               placeholder="今天的状态、不适、器械调整…"
-              rows={2}
+              rows={3}
               disabled={finished}
-              className="w-full bg-surface-2 text-primary px-4 py-2.5 rounded-xl text-sm outline-none border border-border focus:border-accent/50 transition-colors placeholder:text-muted resize-none disabled:opacity-40"
             />
-            {notesSaved && <p className="text-accent text-[10px] mt-1.5">已保存</p>}
-          </div>
-        </div>
+            {notesSaved && <p className="lift-hint">已保存</p>}
+          </section>}
+        </main>
       )}
 
-      {restRemaining > 0 && !finished && !wheel && !selectingExercise && (
-        <aside aria-label="组间休息" className="fixed bottom-24 left-3 right-3 z-40 mx-auto max-w-xl rounded-2xl border border-border bg-surface-1 p-3 shadow-raised">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><p className="text-xs text-secondary">组间休息</p><p role="timer" className="text-2xl font-semibold tabular-nums">{formatRestTime(restRemaining)}</p></div>
-            <div className="flex gap-1.5"><button className="ui-secondary" onClick={() => addRestTime(-30)}>−30秒</button><button className="ui-secondary" onClick={() => addRestTime(30)}>+30秒</button><button className="ui-secondary" onClick={skipRest}>跳过</button></div>
-          </div>
-          <details className="mt-1 text-xs text-secondary"><summary className="cursor-pointer py-2">休息选项</summary><button className="ui-secondary" onClick={() => addRestTime(60)}>+1分钟</button>{notifState !== 'granted' && <p className="mt-2 leading-5">{notifState === 'denied' ? '通知未允许，将尝试声音和振动提醒。' : '锁屏或后台提醒受浏览器限制。'}</p>}</details>
-        </aside>
+      {restActive && !wheel && !selectingExercise && !moreOpen && !reorderOpen && (
+        <RestPanel remaining={restRemaining} onAdjust={addRestTime} note={restNote} />
       )}
 
-      {selectingExercise && (
-        <div className="exercise-picker fixed inset-0 z-50 bg-surface-0 flex justify-center animate-fade-in">
-          <div className="picker-content flex h-full w-full max-w-2xl flex-col">
-          <div className="flex items-center justify-between px-4 h-14 border-b border-border bg-surface-0/80 backdrop-blur-xl">
-            <h3 className="text-primary font-semibold">{replacingExercise == null ? '添加动作' : '替换本次动作'}</h3>
-            <button onClick={() => { setSelectingExercise(false); setReplacingExercise(null); setCustomName('') }} aria-label="关闭" className="p-1.5 rounded-lg active:bg-surface-2 tap">
-              <X size={22} className="text-secondary" />
-            </button>
-          </div>
-
-          <div className="px-4 py-3 border-b border-border">
-            <div className="flex items-center gap-2">
-              <input
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCustomExercise()}
-                aria-label="搜索或新增动作" placeholder="搜索或新增动作"
-                className="min-w-0 flex-1 bg-surface-2 text-primary px-4 py-2.5 rounded-xl text-sm outline-none border border-border focus:border-accent/50 transition-colors placeholder:text-muted"
-              />
-              <button
-                onClick={addCustomExercise}
-                disabled={!customName.trim()}
-                className="w-10 h-10 rounded-xl bg-accent-soft flex items-center justify-center active:bg-accent/20 disabled:opacity-30 tap"
-              >
-                <Check size={18} className="text-accent" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 px-4 py-3 border-b border-border no-scrollbar">
-            {BODY_PARTS.map((bp) => {
-              const m = bodyPartMeta(bp)
-              const TabIcon = m.icon
-              const active = selectTab === bp
-              return (
-                <button
-                  key={bp}
-                  onClick={() => setSelectTab(bp)}
-                  aria-pressed={active}
-                  className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium transition-all duration-200 tap ${
-                    active
-                      ? `bg-accent text-white`
-                      : 'bg-surface-1 text-secondary border border-border active:bg-surface-2'
-                  }`}
-                >
-                  <TabIcon size={14} className={active ? 'text-white' : m.text} />
-                  {bp}
-                </button>
-              )
-            })}
-          </div>
-          <div className="flex-1 overflow-y-auto px-4 py-3">
-            {filteredExercises.map((ex, idx) => {
-              const m = bodyPartMeta(ex.bodyPart)
-              const ExIcon = m.icon
-              return (
-                <button
-                  key={ex.id}
-                  onClick={() => addExerciseFromLib(ex.id, ex.name)}
-                  className="w-full flex items-center gap-3 text-left p-3.5 bg-surface-1 rounded-2xl mb-2 active:bg-surface-2 border border-border shadow-card tap-soft animate-pop-in"
-                  style={{ animationDelay: `${Math.min(idx, 8) * 0.03}s` }}
-                >
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${m.soft}`}>
-                    <ExIcon size={15} className={m.text} />
-                  </span>
-                  <span className="text-primary text-sm font-medium flex-1">{ex.name}</span>
-                </button>
-              )
-            })}
-          </div>
-          </div>
-        </div>
-      )}
-
-      <div className="fixed bottom-0 left-0 right-0 z-40 mx-auto max-w-[680px] p-4 workout-footer bg-surface-0/80 backdrop-blur-xl border-t border-border">
-        <button
-          onClick={finishWorkout}
-          className="ui-primary w-full"
-        >
-          <Zap size={18} />
-          结束训练
-        </button>
+      <div className="lift-dock">
+        <button type="button" className="lift-primary" onClick={primary.action}>{primary.label}</button>
       </div>
 
-      {/* 自由重量动作默认键盘输入重量；其他数字保留滚轮，均可手动切换。 */}
+      {!isAerobic && <SheetFrame open={moreOpen} title="本次训练" onClose={() => setMoreOpen(false)}>
+        <div className="more-links">
+          <button type="button" className="more-link" onClick={() => { setMoreOpen(false); setReplacingExercise(null); setSelectingExercise(true) }}><span>添加动作</span><Plus size={16} aria-hidden="true" /></button>
+          <button type="button" className="more-link" disabled={!activeExercise} onClick={requestReplace}><span>替换当前动作</span><span aria-hidden="true">›</span></button>
+          <button type="button" className="more-link is-danger" disabled={!activeExercise} onClick={() => removeExercise(activeExIdx)}><span>移除当前动作</span><span aria-hidden="true">›</span></button>
+          <button type="button" className="more-link" disabled={exercises.length < 2} onClick={() => { setMoreOpen(false); setReorderOpen(true) }}><span>调整动作顺序</span><span aria-hidden="true">›</span></button>
+          <button type="button" className="more-link" onClick={() => { setMoreOpen(false); setNotesOpen(true) }}><span>训练备注</span><span aria-hidden="true">›</span></button>
+          <button type="button" className="more-link" onClick={() => { setMoreOpen(false); setConfirm({ kind: 'finish' }) }}><span>结束训练</span><span aria-hidden="true">›</span></button>
+        </div>
+      </SheetFrame>}
+
+      {!isAerobic && <SheetFrame open={reorderOpen} title="调整动作顺序" onClose={() => setReorderOpen(false)}>
+        <div ref={listRef} className={`reorder-list${drag ? ' is-dragging' : ''}`}>
+          {exercises.map((exercise, index) => {
+            const isDragging = drag?.index === index
+            let shift = 0
+            if (drag && !isDragging) {
+              const offset = drag.heights[drag.index] + drag.gap
+              if (drag.index < drag.target && index > drag.index && index <= drag.target) shift = -offset
+              else if (drag.index > drag.target && index >= drag.target && index < drag.index) shift = offset
+            }
+            return <div
+              key={exercise.id ?? index}
+              data-row
+              className="reorder-row"
+              style={{
+                transform: isDragging ? `translateY(${drag.dy}px)` : shift ? `translateY(${shift}px)` : undefined,
+                transition: isDragging ? 'none' : 'transform 160ms ease',
+                zIndex: isDragging ? 10 : undefined,
+                position: isDragging ? 'relative' : undefined,
+              }}
+            >
+              <button
+                type="button"
+                className="reorder-handle"
+                onPointerDown={(event) => startDrag(event, index)}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={cancelDrag}
+                onKeyDown={(event) => keyboardMove(event, index)}
+                aria-label={`调整 ${exercise.exerciseName} 的顺序，第 ${index + 1} 个，共 ${exercises.length} 个。方向键上下移动`}
+              ><GripVertical size={16} /></button>
+              <span>{exercise.exerciseName}</span>
+              <small>{index + 1}</small>
+            </div>
+          })}
+        </div>
+        <p className="lift-hint">按住手柄拖动，或用方向键上下移动。</p>
+        <div aria-live="polite" role="status" className="sr-only">{reorderAnnounce}</div>
+      </SheetFrame>}
+
+      {selectingExercise && (
+        <ExercisePicker
+          exercises={allExercises}
+          title={replacingExercise == null ? '添加动作' : '替换本次动作'}
+          initialPart={allExercises.find(item => item.id === exercises[replacingExercise ?? activeExIdx]?.exerciseId)?.bodyPart}
+          onSelect={item => addExerciseFromLib(item.id, item.name)}
+          onCreate={addCustomExercise}
+          onClose={() => { setSelectingExercise(false); setReplacingExercise(null) }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={
+          confirm?.kind === 'finish' ? '结束本次训练？'
+            : confirm?.kind === 'remove-group' ? `移除第 ${confirm.setIdx + 1} 组？`
+              : confirm?.kind === 'remove-exercise' ? `移除“${confirm.name}”？`
+                : confirm?.kind === 'replace-exercise' ? `替换“${confirm.name}”？`
+                  : ''
+        }
+        description={
+          confirm?.kind === 'finish' ? `已勾选 ${completedSets} / ${totalSets} 组，用时 ${formatTime(elapsed)}。结束后写入训练历史，之后仍可修改。`
+            : confirm?.kind === 'remove-group' ? '这一组已有重量、次数或完成记录，移除后无法恢复。其他组保持不变。'
+              : confirm?.kind === 'remove-exercise' ? '这个动作在本次训练里已录入的组会一起删除。动作库和模板不受影响。'
+                : confirm?.kind === 'replace-exercise' ? '替换会清空这个动作已录入的组记录。模板与动作库不受影响。'
+                  : ''
+        }
+        choices={
+          confirm?.kind === 'finish'
+            ? [
+              { label: '结束并保存', tone: 'primary' as const, onSelect: () => { setConfirm(null); void finishWorkout() } },
+              { label: '放弃本次训练', tone: 'danger' as const, hint: '不写入历史，已录入的组会被丢弃', onSelect: () => { setConfirm(null); void abandonWorkout() } },
+            ]
+            : confirm?.kind === 'remove-group'
+              ? [{ label: '移除这一组', tone: 'danger' as const, onSelect: () => { const c = confirm; setConfirm(null); setExercises(exercises.map((ex, i) => i === c.exIdx ? removeWorkoutSet(ex, c.setIdx) : ex)); setSelectedSet(Math.max(0, c.setIdx - 1)) } }]
+              : confirm?.kind === 'remove-exercise'
+                ? [{ label: '移除本次动作', tone: 'danger' as const, onSelect: () => { const c = confirm; setConfirm(null); setFocusedExercise(Math.max(0, focusedExercise - (c.index <= focusedExercise ? 1 : 0))); setSelectedSet(0); setExercises(exercises.filter((_, i) => i !== c.index)) } }]
+                : confirm?.kind === 'replace-exercise'
+                  ? [{ label: '去选择替换动作', tone: 'primary' as const, onSelect: () => { const c = confirm; setConfirm(null); setReplacingExercise(c.index); setSelectingExercise(true) } }]
+                  : []
+        }
+        cancelLabel={confirm?.kind === 'finish' ? '继续训练' : '取消'}
+        onCancel={() => setConfirm(null)}
+      />
+
       {wheel && (
         <NumberWheel
           title={WHEEL_CFG[wheel.field].title}

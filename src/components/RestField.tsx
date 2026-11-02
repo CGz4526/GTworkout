@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, Timer } from 'lucide-react'
+import { ChevronRight, Timer } from './AppIcon'
 import NumberWheel from './NumberWheel'
 import { formatRest, MAX_REST_SECONDS, MIN_REST_SECONDS } from '../lib/rest'
 

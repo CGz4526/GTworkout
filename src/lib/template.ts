@@ -6,6 +6,7 @@ import { clampRestSeconds } from './rest'
 export const MIN_ITEM_COUNT = 1
 export const MAX_SETS = 20
 export const MAX_REPS = 100
+export const MAX_WARMUP_SETS = 10
 
 export type CountField = 'defaultSets' | 'defaultReps'
 
@@ -41,7 +42,7 @@ export function stepItemCount(field: CountField, value: number, delta: number): 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** 把整条动作的 sets / reps / 组间歇都夹一遍。用于消费外部来源的数据。 */
+/** 把整条动作的 sets / reps / 热身组 / 组间歇都夹一遍。用于消费外部来源的数据。 */
 export function sanitizeItem(item: TemplateItem): TemplateItem {
   const sets = clampItemCount('defaultSets', item.defaultSets)
   const reps = clampItemCount('defaultReps', item.defaultReps)
@@ -49,9 +50,19 @@ export function sanitizeItem(item: TemplateItem): TemplateItem {
   // 不能在这里写成默认值——那会让用户永远看不到「跟随动作库」这个语义。
   const rest =
     item.restSeconds === undefined ? undefined : clampRestSeconds(item.restSeconds)
+  // 热身组同理：undefined 表示「按动作名自动判断」；一旦填了值就必须夹进 0–10，
+  // 否则备份里的 warmupSets: 999 会直接铺出 999 个热身组。
+  // 注意非有限数（Infinity / NaN）要落到 0，而不是退回「自动判断」——
+  // 那是两个不同的语义，测试里也是分开断言的。
+  const warmup =
+    item.warmupSets === undefined
+      ? undefined
+      : typeof item.warmupSets === 'number' && Number.isFinite(item.warmupSets)
+        ? Math.max(0, Math.min(MAX_WARMUP_SETS, Math.round(item.warmupSets)))
+        : 0
   // 没改动就返回原对象，让上层能靠引用判断「这条不需要重建」
-  if (sets === item.defaultSets && reps === item.defaultReps && rest === item.restSeconds) return item
-  return { ...item, defaultSets: sets, defaultReps: reps, restSeconds: rest }
+  if (sets === item.defaultSets && reps === item.defaultReps && rest === item.restSeconds && warmup === item.warmupSets) return item
+  return { ...item, defaultSets: sets, defaultReps: reps, restSeconds: rest, warmupSets: warmup }
 }
 
 /**

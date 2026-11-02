@@ -10,7 +10,7 @@ import org.testcontainers.utility.DockerImageName;
 
 class TrainingMigrationIT {
   @Test
-  void upgradesV4WithoutLosingAccountsAndDoesNotReapplyV5() throws Exception {
+  void upgradesV4WithoutLosingAccountsAndDoesNotReapplyMigrations() throws Exception {
     try (var pg = new PostgreSQLContainer(DockerImageName.parse(
         "postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -23,7 +23,7 @@ class TrainingMigrationIT {
             + "('00000000-0000-0000-0000-000000000001','migration_fixture','synthetic_hash')");
       }
       var flyway = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).load();
-      assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
       flyway.validate();
       assertThat(flyway.migrate().migrationsExecuted).isZero();
       try (var connection = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());

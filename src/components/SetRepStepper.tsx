@@ -1,4 +1,6 @@
-import { Minus, Plus } from 'lucide-react'
+import { Minus } from 'lucide-react'
+import { Plus } from './AppIcon'
+import { CountControl } from './FormControls'
 import type { CountField } from '../lib/template'
 
 export function CountStepper({ value, label, minimum, maximum, onStep }: {
@@ -6,11 +8,7 @@ export function CountStepper({ value, label, minimum, maximum, onStep }: {
 }) {
   return <div className="count-field">
     <span className="count-label">{label}</span>
-    <div className="count-control">
-      <button type="button" disabled={value <= minimum} onClick={() => onStep(-1)} aria-label={`减少${label}`}><Minus size={16} /></button>
-      <span className="tabular-nums">{value}</span>
-      <button type="button" disabled={value >= maximum} onClick={() => onStep(1)} aria-label={`增加${label}`}><Plus size={16} /></button>
-    </div>
+    <CountControl value={value} label={label} minimum={minimum} maximum={maximum} onStep={onStep} minus={<Minus size={14}/>} plus={<Plus size={14}/>} />
   </div>
 }
 

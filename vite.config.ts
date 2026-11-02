@@ -17,7 +17,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        workbox: { navigateFallbackDenylist: [/\/api(?:\/|$)/, /\/actuator(?:\/|$)/] },
+        workbox: { importScripts: [`${base}rest-push-worker.js`], navigateFallbackDenylist: [/\/api(?:\/|$)/, /\/actuator(?:\/|$)/] },
         includeAssets: ['favicon.svg', 'icons/*.png'],
         manifest: {
           name: '健身记录',
@@ -25,8 +25,8 @@ export default defineConfig(() => {
           description: '个人健身训练记录工具',
           // 与 index.html 的 <meta name="theme-color"> 保持一致：
           // 默认按浅色主题，深色主题下由 index.html 的内联脚本改写。
-          theme_color: '#f5f7fc',
-          background_color: '#f5f7fc',
+          theme_color: '#f2f6fc',
+          background_color: '#f2f6fc',
           display: 'standalone',
           start_url: base,
           scope: base,

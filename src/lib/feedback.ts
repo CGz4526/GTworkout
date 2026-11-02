@@ -90,8 +90,8 @@ function notify(title: string, body: string) {
 }
 
 // 休息结束的统一入口：一次调用触发全部可用通道。
-export function alertRestDone() {
+export function alertRestDone(options: { systemNotification?: boolean } = {}) {
   vibrate([220, 120, 220, 120, 320])
   playBeep()
-  notify('休息结束', '可以开始下一组了')
+  if (options.systemNotification !== false) notify('休息结束', '可以开始下一组了')
 }

@@ -1,4 +1,5 @@
 export interface Exercise {
+  archived?: boolean
   id: string
   name: string
   bodyPart: string
@@ -58,6 +59,7 @@ export interface ExerciseRecord {
 }
 
 export interface WorkoutSession {
+  trainingType?: 'STRENGTH' | 'AEROBIC' | 'REST' // 账号缓存类型，旧记录保留原启发式兼容
   id: string
   templateId?: string
   templateName?: string

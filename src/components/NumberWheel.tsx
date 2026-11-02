@@ -1,8 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import MotionLayer from './MotionLayer'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Gauge, Keyboard as KeyboardIcon } from 'lucide-react'
 
 // 一行的高度。中选行的位置和「第 i 项该滚到哪里」都按它算，改这一个值即可。
 const ITEM_H = 44
+
+/**
+ * 键盘输入只保留数字和一个小数点。
+ *
+ * 用 `type="text"` + `inputMode` 而不是 `type="number"`：iOS 只在用户真正点中输入框时
+ * 才按输入框声明的键盘类型弹数字键盘，`type=number` 在弹层里被程序聚焦时容易弹成
+ * 全键盘（字母键盘）。text + inputmode + pattern 是 iOS 上最稳的数字键盘写法，
+ * 代价是字母也能被输入，所以这里直接过滤掉。
+ */
+function sanitizeNumberText(raw: string, decimal: boolean): string {
+  let text = raw.replace(/[，,]/g, '.').replace(/[^\d.]/g, '')
+  if (!decimal) return text.replace(/\./g, '')
+  const dot = text.indexOf('.')
+  if (dot >= 0) text = text.slice(0, dot + 1) + text.slice(dot + 1).replace(/\./g, '')
+  return text
+}
 
 /** 在候选值里找离 v 最近的一项的下标。库里可能有不在步长网格上的历史值。 */
 function nearestIndex(v: number | undefined, values: number[]): number {
@@ -48,7 +65,7 @@ export interface NumberWheelProps {
  * **本组件只在打开时才挂载**（调用方写 `{open && <NumberWheel …/>}`），
  * 所以初始值可以直接由 props 推出来，不需要「打开时重置 state」那种 effect
  * ——在 effect 里同步 setState 会被 react-hooks/set-state-in-effect 拦下，
- * 而且那本来就是级联渲染。关闭时直接卸载，省掉清理逻辑。
+ * 而且那本来就是级联渲染。关闭先执行短退出动效，再由调用方卸载；共享层负责嵌套滚动锁与焦点恢复。
  */
 export default function NumberWheel({
   title,
@@ -74,6 +91,14 @@ export default function NumberWheel({
   const [keyboard, setKeyboard] = useState(initialMode === 'keyboard')
   const [draft, setDraft] = useState(() => (value === undefined ? '' : String(value)))
   const [error, setError] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const [visible, setVisible] = useState(true)
+  // 重量 2.5 / RPE 0.5 需要小数点，次数、组间歇是整数。
+  const decimal = !Number.isInteger(step)
+  const close = () => setVisible(false)
+  // useLayoutEffect 在提交阶段同步执行：从点「键盘」到聚焦仍在同一个用户手势里，
+  // iOS 才会按 inputmode 弹数字键盘（放到 useEffect 里已经出了手势，容易弹全键盘）。
+  useLayoutEffect(() => { if (keyboard) inputRef.current?.focus({ preventScroll: true }) }, [keyboard])
   const listRef = useRef<HTMLDivElement | null>(null)
   const stopRef = useRef<number | null>(null)
   const readyRef = useRef(false)
@@ -122,7 +147,7 @@ export default function NumberWheel({
       const raw = draft.trim()
       if (!raw) {
         onConfirm(clearable ? undefined : values[0])
-        onClose()
+        close()
         return
       }
       const n = Number(raw)
@@ -134,21 +159,22 @@ export default function NumberWheel({
     } else {
       onConfirm(values[idx])
     }
-    onClose()
+    close()
   }
 
   const label = (v: number) => (format ? format(v) : String(v))
 
   return (
+    <MotionLayer open={visible} kind="sheet" label={title} onRequestClose={close} onExited={onClose}>
     <div className="fixed inset-0 z-[70] flex flex-col justify-end">
       <button
         type="button"
         aria-label="关闭选择器"
-        onClick={onClose}
-        className="absolute inset-0 bg-black/45 animate-fade-in"
+        onClick={close}
+        className="absolute inset-0 bg-black/45 motion-backdrop"
       />
       <div
-        className="relative mx-auto w-full max-w-lg bg-surface-1 rounded-t-3xl border-t border-border shadow-raised animate-sheet-up"
+        className={`numeric-editor relative mx-auto w-full max-w-lg bg-surface-1 rounded-t-3xl border-t border-border shadow-raised${keyboard ? ' is-keyboard' : ''}`}
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
       >
         <div className="pt-2.5 flex justify-center">
@@ -156,7 +182,7 @@ export default function NumberWheel({
         </div>
 
         <div className="flex items-center justify-between px-4 h-12">
-          <button type="button" onClick={onClose} className="text-secondary text-sm tap min-h-11 min-w-11 px-2 py-1 -ml-2 rounded-lg">
+          <button type="button" onClick={close} className="text-secondary text-sm tap min-h-11 min-w-11 px-2 py-1 -ml-2 rounded-lg">
             取消
           </button>
           <span className="text-primary font-semibold text-sm">{title}</span>
@@ -170,15 +196,20 @@ export default function NumberWheel({
         </div>
 
         {keyboard ? (
-          <div className="h-[220px] flex flex-col items-center justify-center px-8">
+          <div className="numeric-editor-keyboard h-[220px] flex flex-col items-center justify-center px-8">
             <input
-              autoFocus
+              ref={inputRef}
               aria-label={`${title}数值`}
-              type="number"
-              inputMode="decimal"
-              step="any"
+              type="text"
+              inputMode={decimal ? 'decimal' : 'numeric'}
+              pattern={decimal ? '[0-9]*[.,]?[0-9]*' : '[0-9]*'}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="done"
               value={draft}
-              onChange={(e) => { setDraft(e.target.value); setError('') }}
+              onChange={(e) => { setDraft(sanitizeNumberText(e.target.value, decimal)); setError('') }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirm() } }}
               placeholder="—"
               className="number-entry-input w-full text-center text-4xl font-mono bg-transparent text-primary outline-none border-b-2 border-accent/35 pb-2 placeholder:text-muted/50"
@@ -245,7 +276,7 @@ export default function NumberWheel({
               type="button"
               onClick={() => {
                 onConfirm(undefined)
-                onClose()
+                close()
               }}
               className="text-muted text-xs tap min-h-11 px-2.5 py-1.5 rounded-lg"
             >
@@ -255,5 +286,6 @@ export default function NumberWheel({
         </div>
       </div>
     </div>
+    </MotionLayer>
   )
 }

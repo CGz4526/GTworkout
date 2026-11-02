@@ -1,9 +1,10 @@
 import { toLocalDateKey } from './date'
+import { sessionMarkerKind } from './calendarDays'
 import type { WorkoutSession } from '../types'
 
 export type FrequencyWeek = {
   label: string; from: string; to: string; current: boolean
-  strengthOnly: number; aerobicOnly: number; both: number; total: number
+  strengthOnly: number; aerobicOnly: number; both: number; restDays: number; total: number
   strengthDays: number; aerobicDays: number
 }
 
@@ -13,12 +14,14 @@ export function trainingFrequency(sessions: WorkoutSession[], now: Date) {
   monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7)
   const today = toLocalDateKey(now)
   const days = new Map<string, { strength: boolean; aerobic: boolean }>()
+  const rests = new Set<string>()
   for (const session of sessions) {
     const date = new Date(session.date)
     if (!session.finished || !Number.isFinite(date.getTime()) || date > now) continue
-    const aerobic = session.aerobic === true
-    const strength = !aerobic && (session.exercises.length > 0 || !!session.startTime)
-    if (!strength && !aerobic) continue
+    const kind = sessionMarkerKind(session)
+    if (kind === 'rest') { rests.add(toLocalDateKey(date)); continue }
+    const aerobic = kind === 'aerobic'
+    const strength = kind === 'strength'
     const key = toLocalDateKey(date)
     const day = days.get(key) ?? { strength: false, aerobic: false }
     day.strength ||= strength
@@ -33,15 +36,16 @@ export function trainingFrequency(sessions: WorkoutSession[], now: Date) {
     const current = i === 5
     const from = toLocalDateKey(start)
     const to = current ? today : toLocalDateKey(end)
-    let strengthOnly = 0, aerobicOnly = 0, both = 0
+    let strengthOnly = 0, aerobicOnly = 0, both = 0, restDays = 0
     for (const [key, day] of days) {
       if (key < from || key > to) continue
       if (day.strength && day.aerobic) both++
       else if (day.strength) strengthOnly++
       else aerobicOnly++
     }
+    for (const key of rests) if (key >= from && key <= to && !days.has(key)) restDays++
     return { label: current ? '本周' : `${start.getMonth() + 1}/${start.getDate()}`, from, to, current,
-      strengthOnly, aerobicOnly, both, total: strengthOnly + aerobicOnly + both,
+      strengthOnly, aerobicOnly, both, restDays, total: strengthOnly + aerobicOnly + both,
       strengthDays: strengthOnly + both, aerobicDays: aerobicOnly + both }
   })
   const firstRecorded = [...days.keys()].sort()[0]

@@ -1,11 +1,26 @@
 import { db } from '../db'
 import type { Exercise, ExerciseRecord, TemplateItem } from '../types'
-import { normalizeTemplate, sanitizeItem } from './template'
+import { normalizeTemplate, sanitizeItem, MAX_WARMUP_SETS } from './template'
 import { resolveRestSeconds } from './rest'
+
+export function defaultWarmupSets(name: string): number {
+  return /深蹲|硬拉|卧推|squat|deadlift|bench\s*press/i.test(name) ? 1 : 0
+}
 
 export function warmupCount(value: unknown): number {
   if (value === undefined) return 1
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(10, Math.round(value))) : 0
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(MAX_WARMUP_SETS, Math.round(value))) : 0
+}
+
+/**
+ * 模板条目「实际会铺几组热身」。
+ *
+ * `warmupSets` 缺省表示「按动作名自动判断」，不是「1 组」——展示层以前直接用
+ * `warmupCount(undefined) === 1`，于是孤立动作也被算成有热身组，和开始训练后
+ * 真正铺出来的组数对不上。
+ */
+export function effectiveWarmupSets(item: Pick<TemplateItem, 'exerciseName' | 'warmupSets'>): number {
+  return item.warmupSets === undefined ? defaultWarmupSets(item.exerciseName) : warmupCount(item.warmupSets)
 }
 
 export async function ensureTemplateExercise(name: string, bodyPart: string): Promise<string> {
@@ -22,7 +37,7 @@ export function recordsFromTemplate(items: unknown, definitions?: Exercise[]): E
   if (!Array.isArray(items)) return []
   return items.filter((i): i is TemplateItem => !!i && typeof i === 'object' && !Array.isArray(i)).map(raw => {
     const item = sanitizeItem(raw)
-    const warmups = warmupCount(item.warmupSets)
+    const warmups = item.warmupSets === undefined ? defaultWarmupSets(item.exerciseName) : warmupCount(item.warmupSets)
     return {
       exerciseId: item.exerciseId, exerciseName: item.exerciseName,
       // 自由训练初始化时动作库可能尚未返回，不把临时缺省值固化为休息快照。

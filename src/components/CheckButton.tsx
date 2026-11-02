@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { Check } from './AppIcon'
 
 interface CheckButtonProps {
   checked: boolean
@@ -7,6 +7,7 @@ interface CheckButtonProps {
   disabled?: boolean
 }
 
+// 训练页组表格里的完成勾选：视觉是一枚 26px 圆点，触控区仍是 44px。
 export default function CheckButton({ checked, onClick, label, disabled }: CheckButtonProps) {
   return (
     <button
@@ -15,13 +16,11 @@ export default function CheckButton({ checked, onClick, label, disabled }: Check
       aria-label={label ?? (checked ? '标为未完成' : '标为已完成')}
       aria-pressed={checked}
       disabled={disabled}
-      className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors duration-150 ${
-        checked
-          ? 'bg-accent text-white animate-check-pop'
-          : 'bg-surface-2 text-muted border border-surface-3 active:border-secondary'
-      }`}
+      className={`check-button${checked ? ' is-checked' : ''}`}
     >
-      {checked && <Check size={18} strokeWidth={3} />}
+      <span aria-hidden="true" className={checked ? 'animate-check-pop' : undefined}>
+        {checked && <Check size={15} strokeWidth={3} />}
+      </span>
     </button>
   )
 }

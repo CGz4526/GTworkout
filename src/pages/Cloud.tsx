@@ -1,3 +1,4 @@
+import { MotionInline } from '../components/MotionLayer'
 import { useEffect, useState } from 'react'
 import Header from '../components/Header'
 import CoachPanel from '../components/CoachPanel'
@@ -150,7 +151,7 @@ export default function Cloud() {
     })
   }
   return (
-    <div className="ui-page service-page">
+    <div className="ui-page compact-editor service-page">
       <Header title="云服务" showBack />
       <div className="content-width px-4 py-6 md:px-8 space-y-5">
         <section className="ui-panel space-y-4">
@@ -180,7 +181,7 @@ export default function Cloud() {
             <h2 className="font-semibold text-primary">上传已有备份文件</h2>
             <p className="text-sm text-muted">先从数据备份页导出 JSON，再选择文件。云备份不会自动同步训练；文件可能含训练照片。</p>
             <label className="block text-sm text-muted">JSON 文件<input disabled={busy} type="file" accept=".json,application/json" className="block w-full mt-2" onChange={event => void selectFile(event.target.files?.[0])} /></label>
-            {intent && <>
+            <MotionInline open={!!intent} immediateExit className="space-y-4">{intent && <>
               <p className="text-sm text-muted">动作 {intent.counts.exercises} · 模板 {intent.counts.templates} · 训练 {intent.counts.sessions} · 体重 {intent.counts.weights}</p>
               <label className="block text-sm text-muted">训练日期时区<input disabled={busy} className={inputClass} value={intent.timezone} onChange={event => {
                 setIntent({ ...intent, timezone: event.target.value, key: crypto.randomUUID() }); setConfirmed(false)
@@ -190,7 +191,7 @@ export default function Cloud() {
                 const result = await cloud.uploadBackup(intent.file, intent.timezone, intent.key, user.id)
                 await loadPage(); setMessage(`备份已保存（${new Date(result.createdAt).toLocaleString()}），可下载原始文件。`)
               })}>{busy ? '处理中…' : '上传 / 重试本次上传'}</button>
-            </>}
+            </>}</MotionInline>
           </section>
           <section className="ui-panel space-y-4">
             <div className="flex justify-between text-primary"><h2 className="font-semibold">云备份版本</h2><button className="text-accent-light text-sm" disabled={busy} onClick={() => void run(() => loadPage())}>刷新</button></div>
@@ -207,7 +208,7 @@ export default function Cloud() {
             </article>)}
             {cursor && <button className="text-accent-light text-sm" disabled={busy} onClick={() => void run(() => loadPage(cursor))}>加载更早版本</button>}
           </section>
-          {selected && statistics && <section className="ui-panel space-y-4">
+          <MotionInline open={!!(selected && statistics)} immediateExit>          {selected && statistics && <section className="ui-panel space-y-4">
             <h2 className="font-semibold text-primary">快照分析</h2>
             <p className="text-xs text-muted">上传于 {new Date(selected.createdAt).toLocaleString()} · 时区 {statistics.timezone}</p>
             <p className="text-xs text-muted">数据覆盖 {statistics.coverage.dataFrom || '无记录'} 至 {statistics.coverage.dataTo || '无记录'}，后续本地训练不会自动更新此快照。</p>
@@ -231,7 +232,7 @@ export default function Cloud() {
             <h3 className="text-sm font-semibold text-primary">完整快照中的已完成记录</h3>
             <div className="text-xs text-muted space-y-2">{sessions.map(session => <p key={session.sourceId}>{session.localDate} · {session.name || ({ STRENGTH: '力量', AEROBIC: '有氧', REST: '休息' })[session.kind as 'STRENGTH' | 'AEROBIC' | 'REST']} · {session.countedSets} 组 · 容量 {session.volume}</p>)}</div>
             {hasMoreSessions && <button className="text-accent-light text-sm" disabled={busy} onClick={() => void run(async () => { const next = await cloud.trainingSessions(selected.id, sessions.length); setSessions(previous => [...previous, ...next.items]); setHasMoreSessions(next.hasMore) })}>加载更多训练</button>}
-          </section>}
+          </section>}</MotionInline>
         </>}
         <p className="text-sm text-muted">训练记录继续保存在当前浏览器。切换电脑或网址前，请先在数据备份页导出 JSON。</p>
       </div>

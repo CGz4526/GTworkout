@@ -1,23 +1,24 @@
-import { useState, useMemo } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useMemo, useState } from 'react'
 import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useNavigate, Link } from 'react-router-dom'
-import { db } from '../db'
-import { BODY_PARTS, type BodyWeight, type Exercise, type WorkoutSession } from '../types'
-import Header from '../components/Header'
-import { bodyPartMeta } from '../lib/bodyParts'
-import { normalizeSession } from '../lib/session'
-import { localNoonOf, toLocalDateKey } from '../lib/date'
+import { ChevronLeft, ChevronRight, Coffee } from '../components/AppIcon'
+import { Link, useNavigate } from 'react-router-dom'
+import { BODY_PARTS, type WorkoutSession } from '../types'
+import { useWorkspace } from '../data/useWorkspace'
+import { localDateKeyOf, localNoonOf, toLocalDateKey } from '../lib/date'
 import { sessionVolume } from '../lib/set'
+import { calendarDayStatus, calendarMarks, calendarStatusLabel, CALENDAR_MARK_CLASS, sessionMarkerKind } from '../lib/calendarDays'
 import { trainingFrequency, type FrequencyWeek } from '../lib/trainingFrequency'
-
-type TimeRange = '1w' | '1m' | '3m'
+import { buildTrend, trendDayLabels, type TrendRange } from '../lib/trendBitmap'
+import PageHead from '../components/PageHead'
+import MetricLead from '../components/MetricLead'
+import Segmented from '../components/Segmented'
+import BitmapGrid from '../components/BitmapGrid'
+import ThumbDock from '../components/ThumbDock'
+import WeightSheet from '../components/WeightSheet'
 
 type Bucket = { label: string; start: number; end: number }
 
-// 更多分析中的容量图沿用原分桶规则；频率卡独立按自然周统计。
-const buildBuckets = (range: TimeRange, now: Date): Bucket[] => {
+const buildBuckets = (range: TrendRange, now: Date): Bucket[] => {
   if (range === '1w') {
     return Array.from({ length: 7 }, (_, i) => {
       const start = new Date(now)
@@ -25,11 +26,7 @@ const buildBuckets = (range: TimeRange, now: Date): Bucket[] => {
       start.setHours(0, 0, 0, 0)
       const end = new Date(start)
       end.setDate(start.getDate() + 1)
-      return {
-        label: start.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        start: start.getTime(),
-        end: end.getTime(),
-      }
+      return { label: start.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }), start: start.getTime(), end: end.getTime() }
     })
   }
   if (range === '1m') {
@@ -40,11 +37,7 @@ const buildBuckets = (range: TimeRange, now: Date): Bucket[] => {
       const start = new Date(end)
       start.setDate(end.getDate() - 6)
       start.setHours(0, 0, 0, 0)
-      return {
-        label: `${start.getMonth() + 1}/${start.getDate()}周`,
-        start: start.getTime(),
-        end: end.getTime(),
-      }
+      return { label: `${start.getMonth() + 1}/${start.getDate()}周`, start: start.getTime(), end: end.getTime() }
     })
   }
   return Array.from({ length: 3 }, (_, i) => {
@@ -54,32 +47,20 @@ const buildBuckets = (range: TimeRange, now: Date): Bucket[] => {
   })
 }
 
-// 训练容量 = Σ(重量 × 次数)，只算「已完成、非热身、且填了重量」的组。
-// 排除热身：不排除的话，每次开头的空杆热身会把总量算得偏乐观，
-// 而且自重动作没有重量，计入只会把容量拉低成噪声。
-const sessionVolumeOf = (s: WorkoutSession) => sessionVolume(s.exercises)
-
+const sessionVolumeOf = (session: WorkoutSession) => sessionVolume(session.exercises)
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-
-// useLiveQuery 在首次结果到达前返回 undefined。写成 `?? []` 会在**每一次渲染**
-// 造出一个新数组，于是下面每个 useMemo 的依赖每帧都变、缓存全部失效。
-// 用模块级常量兜底，身份才稳定。
-const EMPTY_SESSIONS: WorkoutSession[] = []
-const EMPTY_EXERCISES: Exercise[] = []
-const EMPTY_WEIGHTS: BodyWeight[] = []
 
 export default function Stats() {
   const navigate = useNavigate()
-  const sessions = useLiveQuery(() =>
-    db.sessions.orderBy('date').reverse().toArray().then(
-      (all) => all.filter((s) => s.finished).map(normalizeSession)
-    )
-  ) ?? EMPTY_SESSIONS
-  const allExercises = useLiveQuery(() => db.exercises.toArray()) ?? EMPTY_EXERCISES
-  // 按天一条的体重记录（没训练的日子也有），是体重趋势的真身
-  const dayWeights = useLiveQuery(() => db.weights.toArray()) ?? EMPTY_WEIGHTS
+  const workspace = useWorkspace()
+  const sessions = useMemo(() => workspace.sessions.filter(session => session.finished), [workspace.sessions])
+  const allExercises = workspace.exercises, dayWeights = workspace.weights
+  const today = toLocalDateKey(new Date())
 
-  const [timeRange, setTimeRange] = useState<TimeRange>('1w')
+  const [timeRange, setTimeRange] = useState<TrendRange>('3m')
+  const [periodOffset, setPeriodOffset] = useState(0)
+  const [selectedDay, setSelectedDay] = useState(today)
+  const [weightOpen, setWeightOpen] = useState(0)
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date()
     return { year: now.getFullYear(), month: now.getMonth() }
@@ -87,231 +68,271 @@ export default function Stats() {
 
   const cutoffDate = useMemo(() => {
     const now = new Date()
-    switch (timeRange) {
-      case '1w': now.setDate(now.getDate() - 7); break
-      case '1m': now.setMonth(now.getMonth() - 1); break
-      case '3m': now.setMonth(now.getMonth() - 3); break
-    }
+    if (timeRange === '1w') now.setDate(now.getDate() - 7)
+    else if (timeRange === '1m') now.setMonth(now.getMonth() - 1)
+    else now.setMonth(now.getMonth() - 3)
     return now
   }, [timeRange])
 
-  const filteredSessions = useMemo(() =>
-    sessions.filter((s) => new Date(s.date) >= cutoffDate),
-    [sessions, cutoffDate]
-  )
+  const filteredSessions = useMemo(() => sessions.filter(session => new Date(session.date) >= cutoffDate), [sessions, cutoffDate])
+  const strengthSessions = useMemo(() => filteredSessions.filter(session => sessionMarkerKind(session) === 'strength' && session.exercises.length > 0), [filteredSessions])
+  const aerobicSessions = useMemo(() => filteredSessions.filter(session => sessionMarkerKind(session) === 'aerobic'), [filteredSessions])
 
-  const strengthSessions = useMemo(() =>
-    filteredSessions.filter((s) => !s.aerobic && s.exercises.length > 0),
-    [filteredSessions]
-  )
-
-  const aerobicSessions = useMemo(() =>
-    filteredSessions.filter((s) => s.aerobic === true),
-    [filteredSessions]
-  )
-
-  // Calendar heatmap data
   const calendarData = useMemo(() => {
     const { year, month } = calMonth
     const firstDay = new Date(year, month, 1)
     const daysInMonth = new Date(year, month + 1, 0).getDate()
-    // getDay(): 0=Sun, 1=Mon... We want Monday as first column
-    const startOffset = (firstDay.getDay() + 6) % 7 // Monday=0
-
-    // Build a map of date -> { strength, aerobic }
-    const dateMap: Record<string, { strength: boolean; aerobic: boolean }> = {}
-    for (const s of sessions) {
-      const d = new Date(s.date)
-      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-      const isAerobic = s.aerobic === true
-      // Rest days never ran a timer; see History.tsx for the same rule.
-      const isRest = !isAerobic && s.exercises.length === 0 && !s.startTime
-      if (isRest) continue
-      if (!dateMap[key]) dateMap[key] = { strength: false, aerobic: false }
-      if (isAerobic) dateMap[key].aerobic = true
+    const startOffset = (firstDay.getDay() + 6) % 7
+    const dateMap: Record<string, { strength: boolean; aerobic: boolean; rest: boolean }> = {}
+    for (const session of sessions) {
+      const key = localDateKeyOf(session.date)
+      if (!key) continue
+      const kind = sessionMarkerKind(session)
+      if (!dateMap[key]) dateMap[key] = { strength: false, aerobic: false, rest: false }
+      if (kind === 'rest') { dateMap[key].rest = true; continue }
+      if (kind === 'aerobic') dateMap[key].aerobic = true
       else dateMap[key].strength = true
     }
-
-    const cells: { day: number; strength?: boolean; aerobic?: boolean }[] = []
+    const cells: { day: number; strength?: boolean; aerobic?: boolean; rest?: boolean }[] = []
     for (let i = 0; i < startOffset; i++) cells.push({ day: 0 })
     for (let day = 1; day <= daysInMonth; day++) {
-      const key = `${year}-${month}-${day}`
-      cells.push({ day, strength: dateMap[key]?.strength, aerobic: dateMap[key]?.aerobic })
+      const key = toLocalDateKey(new Date(year, month, day))
+      cells.push({ day, strength: dateMap[key]?.strength, aerobic: dateMap[key]?.aerobic, rest: dateMap[key]?.rest })
     }
-    // Pad to complete weeks
     while (cells.length % 7 !== 0) cells.push({ day: 0 })
-
     const weeks: typeof cells[] = []
-    for (let i = 0; i < cells.length; i += 7) {
-      weeks.push(cells.slice(i, i + 7))
-    }
-
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
     return { weeks, daysInMonth }
   }, [calMonth, sessions])
 
   const calLabel = `${calMonth.year}年${calMonth.month + 1}月`
 
-  // Weight trend data (sorted by date, using days-ago for proportional spacing)
+  // 体重按真实日期落点：横轴用时间戳，间隔按天算，不是每个点等距。
   const weightData = useMemo(() => {
-    const now = new Date()
-    now.setHours(23, 59, 59, 999)
-    const daysAgo = (date: Date) => Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24))
-
-    // 按本地日期去重。weights 表是真身（含没有训练的早上记的体重），
-    // session.weight 只作兜底——同一天有两条时 weights 覆盖前者。
-    const byDay = new Map<string, { daysAgo: number; label: string; weight: number }>()
-    for (const s of filteredSessions) {
-      if (typeof s.weight !== 'number') continue
-      const d = new Date(s.date)
-      if (Number.isNaN(d.getTime())) continue
-      byDay.set(toLocalDateKey(d), {
-        daysAgo: daysAgo(d),
-        label: d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        weight: s.weight,
-      })
+    const byDay = new Map<string, { ts: number; weight: number }>()
+    for (const session of filteredSessions) {
+      if (typeof session.weight !== 'number') continue
+      const date = new Date(session.date)
+      if (Number.isNaN(date.getTime())) continue
+      const key = toLocalDateKey(date)
+      byDay.set(key, { ts: localNoonOf(key).getTime(), weight: session.weight })
     }
-    for (const w of dayWeights) {
-      const d = localNoonOf(w.date)
-      // 权重趋势同样要遵守「近一周/一月/三月」的范围。旧实现从 filteredSessions
-      // 取数所以天然受约束；weights 表是另一份数据，必须自己按 cutoffDate 过滤，
-      // 否则两年前的体重会漏进「近一周」的图里。
-      if (d < cutoffDate) continue
-      byDay.set(w.date, {
-        daysAgo: daysAgo(d),
-        label: d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        weight: w.weight,
-      })
+    for (const item of dayWeights) {
+      const date = localNoonOf(item.date)
+      if (date < cutoffDate) continue
+      byDay.set(item.date, { ts: date.getTime(), weight: item.weight })
     }
-    return [...byDay.values()].sort((a, b) => b.daysAgo - a.daysAgo)
+    return [...byDay.values()].sort((a, b) => a.ts - b.ts)
   }, [filteredSessions, dayWeights, cutoffDate])
 
-  // Body part stats (count each part once per training day)
+  // 只有一天时 domain 会塌成一个点，给半天留白；刻度沿用这条时间轴等距。
+  const weightDomain = useMemo<[number, number] | undefined>(() => {
+    if (!weightData.length) return undefined
+    const first = weightData[0].ts, last = weightData[weightData.length - 1].ts
+    const pad = Math.max(6 * 3600 * 1000, (last - first) * 0.03)
+    return [first - pad, last + pad]
+  }, [weightData])
+  const weightTicks = useMemo(() => {
+    if (weightData.length < 2) return weightData.map(point => point.ts)
+    const first = weightData[0].ts, last = weightData[weightData.length - 1].ts
+    return Array.from({ length: 5 }, (_, index) => first + (last - first) * index / 4)
+  }, [weightData])
+  const weightDateLabel = (ts: number) => new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+
   const bodyPartData = useMemo(() => {
     const counts: Record<string, number> = {}
-    BODY_PARTS.forEach(bp => counts[bp] = 0)
-
-    for (const s of strengthSessions) {
-      // Collect unique body parts for this session
-      const sessionParts = new Set<string>()
-      for (const ex of s.exercises) {
-        const def = allExercises.find((e) => e.id === ex.exerciseId)
-        if (def) sessionParts.add(def.bodyPart)
+    BODY_PARTS.forEach(part => { counts[part] = 0 })
+    for (const session of strengthSessions) {
+      const parts = new Set<string>()
+      for (const exercise of session.exercises) {
+        const definition = allExercises.find(item => item.id === exercise.exerciseId)
+        if (definition) parts.add(definition.bodyPart)
       }
-      // Each part counts once per day
-      for (const part of sessionParts) {
-        counts[part] = (counts[part] || 0) + 1
+      for (const part of parts) {
+        if (counts[part] === undefined) counts[part] = 0
+        counts[part] += 1
       }
     }
-
-    return BODY_PARTS.map(bp => ({ name: bp, count: counts[bp], fill: bodyPartMeta(bp).hex })).filter(d => d.count > 0)
+    return Object.entries(counts)
+      .filter(([, count]) => count > 0)
+      .map(([name, count]) => ({ name, count, fill: 'var(--color-accent-light)' }))
+      .sort((a, b) => b.count - a.count)
   }, [strengthSessions, allExercises])
 
-  // Aerobic stats
-  // 注意别再在这里 `const aerobicSessions = filteredSessions.filter(...)`：
-  // 那会遮蔽外层的同名变量，既白跑一次过滤，又让依赖数组写错（声明的是
-  // aerobicSessions、真正用到的却是 filteredSessions）。外层已经是同一个集合。
   const aerobicStats = useMemo(() => {
     const total = aerobicSessions.length
-    const totalDistance = aerobicSessions.reduce((sum, s) => sum + (s.distance ?? 0), 0)
-    const totalDuration = aerobicSessions.reduce((sum, s) => sum + s.duration, 0)
-
-    // Count by type
+    const totalDistance = aerobicSessions.reduce((sum, session) => sum + (session.distance ?? 0), 0)
+    const totalDuration = aerobicSessions.reduce((sum, session) => sum + session.duration, 0)
     const byType: Record<string, number> = {}
-    for (const s of aerobicSessions) {
-      const name = s.templateName ?? '有氧'
-      byType[name] = (byType[name] || 0) + 1
-    }
-
+    for (const session of aerobicSessions) byType[session.templateName ?? '有氧'] = (byType[session.templateName ?? '有氧'] ?? 0) + 1
     return { total, totalDistance, totalDuration, byType }
   }, [aerobicSessions])
 
   const frequency = useMemo(() => trainingFrequency(sessions, new Date()), [sessions])
-
-  // Training volume per bucket — the one curve that actually shows progress,
-  // which frequency/body-part counts cannot.
   const volumeData = useMemo(() => {
-    const now = new Date()
-    now.setHours(23, 59, 59, 999)
+    const now = new Date(); now.setHours(23, 59, 59, 999)
     const buckets = buildBuckets(timeRange, now)
-    const data = buckets.map((b) => ({ day: b.label, volume: 0 }))
-
-    for (const s of strengthSessions) {
-      const vol = sessionVolumeOf(s)
-      if (vol <= 0) continue
-      const t = new Date(s.date).getTime()
-      const i = buckets.findIndex((b) => t >= b.start && t < b.end)
-      if (i >= 0) data[i].volume += vol
+    const data = buckets.map(bucket => ({ day: bucket.label, volume: 0 }))
+    for (const session of strengthSessions) {
+      const volume = sessionVolumeOf(session)
+      if (volume <= 0) continue
+      const at = new Date(session.date).getTime()
+      const index = buckets.findIndex(bucket => at >= bucket.start && at < bucket.end)
+      if (index >= 0) data[index].volume += volume
     }
-
-    return { data, total: data.reduce((sum, d) => sum + d.volume, 0) }
+    return { data, total: data.reduce((sum, item) => sum + item.volume, 0) }
   }, [strengthSessions, timeRange])
 
-  // LabelList只会在有高度的分段上渲染：总数标在该周最高的非空分段上。
+  const trend = useMemo(() => buildTrend(sessions, timeRange, new Date(), periodOffset), [sessions, timeRange, periodOffset])
+  const allDays = trend.sections.flatMap(section => section.days)
+  // 翻到历史周期时默认落在该周期最近一个有记录的日子，而不是空白的 1 号。
+  const latestRecorded = [...allDays].reverse().find(day => day.strength || day.aerobic || day.rest)
+  const selected = allDays.find(day => day.key === selectedDay) ?? allDays.find(day => day.key === today) ?? latestRecorded ?? allDays[allDays.length - 1]
+  if (!selected) return null
+  const selectedIndex = allDays.findIndex(day => day.key === selected.key)
+  const selectedDate = localNoonOf(selected.key)
+  const selectedDayLabel = `${selectedDate.getMonth() + 1}月${selectedDate.getDate()}日 ${selectedDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`
+  const selectedLabels = trendDayLabels(selected)
+  const selectedSessions = sessions.filter(session => session.finished && session.date && toLocalDateKey(new Date(session.date)) === selected.key)
+  const lastDayKey = allDays[allDays.length - 1].key
+  const maxSelectable = lastDayKey < today ? lastDayKey : today
+
   const frequencyChartData = frequency.weeks.map(week => ({ ...week,
+    restLabel: week.restDays && week.total === 0 ? week.restDays : undefined,
     strengthLabel: !week.aerobicOnly && !week.both ? week.total : undefined,
     aerobicLabel: !week.both ? week.total : undefined,
     bothLabel: week.total,
   }))
-  const firstWeight = weightData[0]
-  const lastWeight = weightData[weightData.length - 1]
+  const firstWeight = weightData[0], lastWeight = weightData[weightData.length - 1]
   const tooltipStyle = { backgroundColor: 'var(--color-surface-1)', border: '1px solid var(--color-border)', borderRadius: 12, color: 'var(--color-primary)', fontSize: 12 }
   const tickStyle = { fontSize: 11, fill: 'var(--color-secondary)' }
   const monthCells = calendarData.weeks.flat()
-  const monthStrength = monthCells.filter(c => c.strength).length
-  const monthAerobic = monthCells.filter(c => c.aerobic).length
-  const monthDays = monthCells.filter(c => c.strength || c.aerobic).length
+  const monthStrength = monthCells.filter(cell => cell.strength).length
+  const monthAerobic = monthCells.filter(cell => cell.aerobic).length
+  const monthDays = monthCells.filter(cell => cell.strength || cell.aerobic).length
 
-  return <div className="ui-page">
-    <Header title="趋势" />
-    <div className="content-width space-y-5 px-4 py-5 md:px-8">
-        <section className="ui-panel">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="ui-section-title">训练概览</h2><div className="flex items-center gap-1"><button aria-label="上个月" className="ui-secondary" onClick={() => setCalMonth(prev => { const d = new Date(prev.year, prev.month - 1, 1); return { year: d.getFullYear(), month: d.getMonth() } })}><ChevronLeft size={16} /></button><button className="min-h-11 px-1 text-sm" title="回到本月" onClick={() => { const d = new Date(); setCalMonth({ year: d.getFullYear(), month: d.getMonth() }) }}>{calLabel}</button><button aria-label="下个月" className="ui-secondary" onClick={() => setCalMonth(prev => { const d = new Date(prev.year, prev.month + 1, 1); return { year: d.getFullYear(), month: d.getMonth() } })}><ChevronRight size={16} /></button></div></div>
-          <div className="grid grid-cols-7 gap-1.5">{WEEKDAYS.map(w => <span key={w} className="pb-2 text-center text-xs text-secondary">{w}</span>)}
-            {monthCells.map((cell, i) => cell.day ? <button key={i} className={`relative flex min-h-11 items-center justify-center overflow-hidden rounded-lg text-sm tabular-nums ${cell.strength ? 'bg-accent text-white' : cell.aerobic ? 'bg-teal-500/15 text-primary ring-1 ring-inset ring-teal-500/60' : 'bg-surface-2 text-primary'}`} aria-label={`${calLabel}${cell.day}日${cell.strength ? ' 力量' : ''}${cell.aerobic ? ' 有氧' : ''}，查看记录`} onClick={() => { const key = toLocalDateKey(new Date(calMonth.year, calMonth.month, cell.day)); navigate(`/history?from=${key}&to=${key}`) }}><span className="relative z-10">{cell.day}</span>{cell.aerobic && <span className="absolute left-0 top-0 h-0 w-0 border-r-[18px] border-t-[18px] border-r-transparent border-t-teal-500 drop-shadow-sm" />}</button> : <span key={i} />)}
-          </div>
-          <p className="mt-4 text-xs leading-6 text-secondary">蓝底：力量 {monthStrength} 天 · 左上角标：有氧 {monthAerobic} 天<br />本月合计 {monthDays} 个训练日，同日力量与有氧只算一天</p>
-        </section>
-      <section className="ui-panel" aria-labelledby="frequency-title">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 id="frequency-title" className="ui-section-title">训练节奏</h2><p className="mt-1 text-xs text-secondary">最近六周 · 按训练天数看规律</p></div><span className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent-light">本周进行中</span></div>
-        <div className="frequency-summary"><div><span>本周已练</span><p><strong>{frequency.current.total}</strong><small>天</small></p><span>力量 {frequency.current.strengthDays} 天 · 有氧 {frequency.current.aerobicDays} 天</span></div><div><span>{frequency.completedWeeks ? `近${frequency.completedWeeks}个完整周平均` : '完整周平均'}</span><p><strong>{frequency.average?.toFixed(1) ?? '—'}</strong><small>天 / 周</small></p><span>{frequency.completedWeeks ? '不含本周和开始记录前的整周' : '完成一个自然周后显示'}</span></div></div>
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-secondary"><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-accent-light" />仅力量</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-teal-600" />仅有氧</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-violet-500" />力量 + 有氧</span></div>
-        {frequency.weeks.some(w => w.total) ? <div className="mt-4" aria-label="最近六周训练天数堆叠柱状图">
-          <ResponsiveContainer width="100%" height={230}><BarChart data={frequencyChartData} margin={{ top: 22, right: 5, left: -28, bottom: 0 }} barCategoryGap="35%">
+  const moveDay = (delta: number) => {
+    const next = allDays[selectedIndex + delta]
+    if (next && !next.future) setSelectedDay(next.key)
+  }
+  const setCal = (delta: number) => setCalMonth(prev => {
+    const date = new Date(prev.year, prev.month + delta, 1)
+    return { year: date.getFullYear(), month: date.getMonth() }
+  })
+
+  return <div className="cockpit-page trends-page">
+    <PageHead title="趋势" subtitle="训练规律" />
+    {workspace.loading && <p role="status" className="state-line">正在读取记录…</p>}
+    {workspace.message && <p role="status" className="state-line">{workspace.message}</p>}
+    {!workspace.user ? <section className="trend-empty">
+      <p>登录后查看训练规律</p>
+      <Link className="ui-primary" to="/settings">登录账号</Link>
+    </section> : <>
+      <Segmented
+        label="趋势范围"
+        value={timeRange}
+        onChange={value => { setTimeRange(value as TrendRange); setPeriodOffset(0) }}
+        items={[{ value: '1w', label: '1周' }, { value: '1m', label: '1月' }, { value: '3m', label: '3月' }]}
+      />
+
+      <MetricLead value={trend.trainingDays} unit="天" label={`${trend.period.label}训练天数`} sub={`力训 ${trend.strengthDays} 天 · 有氧 ${trend.aerobicDays} 天`} />
+
+      <section className="trend-map-card" aria-labelledby="trend-map-title">
+        <div className="section-head"><h2 id="trend-map-title">每天练了什么</h2><span>按训练日期去重</span></div>
+        <div className="trend-period-head">
+          <button type="button" aria-label="上一个周期" onClick={() => setPeriodOffset(value => value + 1)}><ChevronLeft size={16} /></button>
+          <button type="button" className="trend-period-label" aria-label={`当前显示${trend.period.label}`} title={trend.period.current ? '当前周期' : '回到当前周期'} onClick={() => setPeriodOffset(0)}>{trend.period.label}</button>
+          <button type="button" aria-label="下一个周期" disabled={periodOffset === 0} onClick={() => setPeriodOffset(value => Math.max(0, value - 1))}><ChevronRight size={16} /></button>
+        </div>
+        <p className="trend-caption">横向是日期，纵向是力训 / 有氧。亮格只表示当天有这类记录；同一天可以同时亮力训和有氧，两行都不亮就是休息（或没有记录）。</p>
+        <BitmapGrid data={trend} selectedKey={selected.key} onSelect={setSelectedDay} />
+        <div className="trend-legend" aria-label="图例">
+          <span><i className="is-strength" />力训</span>
+          <span><i className="is-aerobic" />有氧</span>
+          <span><i className="is-empty" />未记录</span>
+          <span><i className="is-future" />未来</span>
+        </div>
+        <div className="trend-daybar">
+          <button type="button" aria-label="前一天" disabled={selectedIndex <= 0 || allDays[selectedIndex - 1]?.future} onClick={() => moveDay(-1)}><ChevronLeft size={18} /></button>
+          <input aria-label="选择日期" type="date" value={selected.key} min={allDays[0].key} max={maxSelectable} onChange={event => { if (event.target.value) setSelectedDay(event.target.value) }} />
+          <button type="button" aria-label="后一天" disabled={selectedIndex >= allDays.length - 1 || allDays[selectedIndex + 1]?.future} onClick={() => moveDay(1)}><ChevronRight size={18} /></button>
+        </div>
+        <p className="trend-day-summary">{selectedDayLabel} · {selectedLabels.join(' / ')}{selectedSessions.length ? ` · ${selectedSessions.length} 条记录` : ''}</p>
+        <button type="button" className="trend-day-link" onClick={() => navigate(`/history?from=${selected.key}&to=${selected.key}`)}>查看当天记录 →</button>
+      </section>
+
+      <details className="trend-card trend-calendar" open>
+        <summary>训练日历 · 四态</summary>
+        <div className="trend-calendar-head">
+          <button type="button" aria-label="上个月" onClick={() => setCal(-1)}><ChevronLeft size={16} /></button>
+          <button type="button" title="回到本月" onClick={() => { const now = new Date(); setCalMonth({ year: now.getFullYear(), month: now.getMonth() }) }}>{calLabel}</button>
+          <button type="button" aria-label="下个月" onClick={() => setCal(1)}><ChevronRight size={16} /></button>
+        </div>
+        <div className="trend-calendar-grid">
+          {WEEKDAYS.map(day => <span key={day} className="trend-calendar-weekday">{day}</span>)}
+          {monthCells.map((cell, index) => {
+            if (!cell.day) return <span key={index} />
+            const key = toLocalDateKey(new Date(calMonth.year, calMonth.month, cell.day))
+            const status = calendarDayStatus(key, cell, today)
+            return <button key={index} type="button" disabled={status === 'future'} className={`calendar-cell calendar-${status}${key === today ? ' calendar-today' : ''}`} aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${key === today ? '，今天' : ''}`} onClick={() => navigate(`/history?from=${key}&to=${key}`)}>
+              <span>{cell.day}</span>
+              {calendarMarks(status).map(mark => mark === 'rest'
+                ? <Coffee key={mark} size={12} className={CALENDAR_MARK_CLASS.rest} aria-hidden="true" />
+                : <span key={mark} className={CALENDAR_MARK_CLASS[mark]} aria-hidden="true">{mark === 'empty' ? '—' : null}</span>)}
+            </button>
+          })}
+        </div>
+        <p className="trend-calendar-note">力量 {monthStrength} 天 · 有氧 {monthAerobic} 天 · 共 {monthDays} 天</p>
+        <div className="calendar-legend"><span><i className="calendar-legend-aerobic" aria-hidden="true" /> 左上角：有氧</span><span><i className="calendar-legend-strength" aria-hidden="true" /> 右下角：同日力训</span><span><Coffee size={14} aria-hidden="true" /> 灰底：休息</span><span>圆点：今天</span><span>—：未记录</span><span>空心：未来</span></div>
+      </details>
+
+      <section className="trend-card" aria-labelledby="frequency-title">
+        <div className="section-head"><div><h2 id="frequency-title">最近六个自然周</h2><p>训练节奏</p></div><span className="trend-tag">本周</span></div>
+        <div className="frequency-summary"><div><span>本周已练</span><p><strong>{frequency.current.total}</strong><small>天</small></p><span>力训 {frequency.current.strengthDays} 天 · 有氧 {frequency.current.aerobicDays} 天</span></div><div><span>周均</span><p><strong>{frequency.average?.toFixed(1) ?? '—'}</strong><small>天 / 周</small></p></div></div>
+        <div className="frequency-legend"><span><i className="bg-[var(--color-frequency-rest)]" />休息</span><span><i className="bg-[var(--color-frequency-aerobic)]" />仅有氧</span><span><i className="bg-[var(--color-frequency-strength)]" />仅力训</span><span><i className="bg-[var(--color-frequency-mixed)]" />力训 + 有氧</span></div>
+        {frequency.weeks.some(week => week.total) ? <div className="trend-chart-box" aria-label="最近六周训练天数堆叠柱状图">
+          <ResponsiveContainer width="100%" height={220}><BarChart data={frequencyChartData} margin={{ top: 20, right: 4, left: -30, bottom: 0 }} barCategoryGap="35%">
             <CartesianGrid vertical={false} stroke="var(--color-border)" />
             <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} interval={0} />
             <YAxis interval={0} domain={[0, 7]} ticks={[0, 1, 2, 3, 4, 5, 6, 7]} tick={tickStyle} axisLine={false} tickLine={false} unit="天" />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--color-surface-2)' }} formatter={(value, name) => [`${value} 天`, name]} labelFormatter={(_, payload) => { const week = payload?.[0]?.payload as FrequencyWeek | undefined; return week ? `${week.from} 至 ${week.to}${week.current ? '（截至今天）' : ''}` : '' }} />
-            <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-accent-light)" maxBarSize={34} isAnimationActive={false}><LabelList dataKey="strengthLabel" position="top" fill="var(--color-secondary)" fontSize={12} /></Bar>
-            <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="#0d9488" maxBarSize={34} isAnimationActive={false}><LabelList dataKey="aerobicLabel" position="top" fill="var(--color-secondary)" fontSize={12} /></Bar>
-            <Bar dataKey="both" name="力量 + 有氧" stackId="days" fill="#8b5cf6" maxBarSize={34} isAnimationActive={false}><LabelList dataKey="bothLabel" position="top" fill="var(--color-secondary)" fontSize={12} /></Bar>
+            <Bar dataKey="restDays" name="休息" stackId="days" fill="var(--color-frequency-rest)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="restLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+            <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="var(--color-frequency-aerobic)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="aerobicLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+            <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-frequency-strength)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="strengthLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+            <Bar dataKey="both" name="力量 + 有氧" stackId="days" fill="var(--color-frequency-mixed)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="bothLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
           </BarChart></ResponsiveContainer>
-        </div> : <div className="my-5 rounded-xl bg-surface-0 px-4 py-8 text-center text-sm text-secondary">最近六周还没有已完成的训练记录。<Link className="mt-3 block text-accent-light" to="/">开始记录训练 →</Link></div>}
-        <p className="mt-2 text-xs leading-5 text-secondary">每根柱代表一周，柱顶是训练总天数。同一天练多次只算一天；同时练力量和有氧记为紫色一天。仅根据已保存记录统计。</p>
-        <details className="mt-2 text-sm"><summary className="min-h-11 py-3 text-secondary">每周明细与训练记录</summary><table className="w-full text-left text-xs"><caption className="sr-only">最近六周训练天数明细</caption><thead><tr className="text-secondary"><th className="py-2">周起始</th><th>合计</th><th>力量</th><th>有氧</th><th><span className="sr-only">记录</span></th></tr></thead><tbody>{frequency.weeks.map(week => <tr key={week.from} className="border-t border-border"><th className="py-3 font-normal">{week.current ? '本周至今' : week.from.slice(5).replace('-', '/')}</th><td>{week.total}天</td><td>{week.strengthDays}天</td><td>{week.aerobicDays}天</td><td className="text-right"><Link className="inline-flex min-h-11 items-center text-accent-light" to={`/history?from=${week.from}&to=${week.to}`}>查看 →</Link></td></tr>)}</tbody></table><p className="text-xs leading-5 text-secondary">力量和有氧各自按天去重，可能发生在同一天，二者相加不等于合计。</p></details>
+        </div> : <p className="trend-empty-line">暂无训练记录。先从今日开始一次训练。</p>}
+        <details className="trend-subdetails"><summary>每周明细</summary><table><caption className="sr-only">最近六周训练明细</caption><thead><tr><th>周</th><th>力量</th><th>有氧</th><th>休息</th><th>训练</th></tr></thead><tbody>{frequency.weeks.map(week => <tr key={week.from}><td>{week.label}{week.current ? '（本周）' : ''}</td><td>{week.strengthDays} 天</td><td>{week.aerobicDays} 天</td><td>{week.restDays} 天</td><td>{week.total} 天</td></tr>)}</tbody></table></details>
       </section>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-secondary">体重与更多分析的时间范围</p>
-        <div className="inline-flex rounded-xl bg-surface-2 p-1" aria-label="统计时间范围">
-          {(['1w', '1m', '3m'] as TimeRange[]).map(range => <button key={range} aria-pressed={timeRange === range} onClick={() => setTimeRange(range)} className={`min-h-11 rounded-lg px-4 text-sm ${timeRange === range ? 'bg-surface-1 font-semibold text-accent-light shadow-card' : 'text-secondary'}`}>{range === '1w' ? '近一周' : range === '1m' ? '近一月' : '近三月'}</button>)}
-        </div>
-      </div>
-      <div className="space-y-5">
 
-        <section id="weight" className="ui-panel scroll-mt-20">
-          <div className="flex items-center justify-between"><h2 className="ui-section-title">体重趋势</h2><Link to="/" className="inline-flex min-h-11 items-center text-sm text-accent-light">记体重 →</Link></div>
-          {lastWeight ? <><div className="my-3 flex flex-wrap items-end justify-between gap-2"><div><span className="text-3xl font-semibold tabular-nums">{lastWeight.weight}</span><span className="ml-1 text-sm text-secondary">kg</span><p className="mt-1 text-xs text-secondary">范围内最近记录 · {lastWeight.label}</p></div><p className="text-sm text-secondary">{weightData.length > 1 ? `较${firstWeight.label} ${lastWeight.weight - firstWeight.weight > 0 ? '+' : ''}${(lastWeight.weight - firstWeight.weight).toFixed(1)} kg` : '再记录一次后可比较'}</p></div>
-            <ResponsiveContainer width="100%" height={210}><LineChart data={weightData} margin={{ top: 12, right: 10, left: -20, bottom: 0 }}><CartesianGrid vertical={false} stroke="var(--color-border)" /><XAxis dataKey="daysAgo" type="number" reversed domain={['dataMin', 'dataMax + 1']} ticks={weightData.map(p => p.daysAgo)} allowDecimals={false} tick={tickStyle} tickFormatter={v => weightData.find(p => p.daysAgo === v)?.label ?? ''} /><YAxis domain={['dataMin - 2', 'dataMax + 2']} tick={tickStyle} /><Tooltip contentStyle={tooltipStyle} labelFormatter={v => weightData.find(p => p.daysAgo === Number(v))?.label ?? ''} formatter={v => [`${v} kg`, '实测体重']} /><Line type="linear" dataKey="weight" stroke="var(--color-accent-light)" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} /></LineChart></ResponsiveContainer>
-            <details className="text-sm"><summary className="min-h-11 py-3 text-secondary">测量明细</summary><ul className="divide-y divide-border">{weightData.map(p => <li key={p.daysAgo} className="flex justify-between py-2"><span>{p.label}</span><span className="tabular-nums">{p.weight} kg</span></li>)}</ul></details>
-          </> : <div className="py-12 text-center text-sm text-secondary">这个时间范围还没有体重记录<br /><Link className="mt-3 inline-flex min-h-11 items-center text-accent-light" to="/">记录第一次体重 →</Link></div>}
-          <p className="mt-2 text-xs text-secondary">本机测量数据 · 未记录日期不会补成0</p>
-        </section>
-      </div>
-      <details className="ui-panel"><summary className="ui-section-title cursor-pointer py-2">更多分析</summary><div className="mt-5 space-y-6">
-        <section><h3 className="mb-3 text-sm font-semibold">力量容量 · kg·次</h3><p className="mb-2 text-xs text-secondary">已完成非热身组，合计 {volumeData.total.toLocaleString()} kg·次</p><ResponsiveContainer width="100%" height={200}><BarChart data={volumeData.data}><XAxis dataKey="day" tick={tickStyle} /><YAxis tick={tickStyle} width={55} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="volume" name="容量" fill="var(--color-accent-light)" maxBarSize={30} radius={[4, 4, 0, 0]} isAnimationActive={false} /></BarChart></ResponsiveContainer></section>
-        <section><h3 className="mb-3 text-sm font-semibold">各部位训练次数</h3>{bodyPartData.length ? <ResponsiveContainer width="100%" height={200}><BarChart data={bodyPartData}><XAxis dataKey="name" tick={tickStyle} /><YAxis allowDecimals={false} tick={tickStyle} width={30} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="count" name="次数" isAnimationActive={false}>{bodyPartData.map(p => <Cell key={p.name} fill={p.fill} />)}</Bar></BarChart></ResponsiveContainer> : <p className="text-sm text-secondary">该范围没有力量动作记录</p>}</section>
-        <section><h3 className="mb-3 text-sm font-semibold">有氧汇总</h3><p className="text-sm text-secondary">{aerobicStats.total} 次 · {Math.round(aerobicStats.totalDuration / 60)} 分钟 · {aerobicStats.totalDistance.toFixed(1)} km</p><div className="mt-3 flex flex-wrap gap-2">{Object.entries(aerobicStats.byType).map(([name, n]) => <span key={name} className="rounded-lg bg-surface-2 px-3 py-2 text-sm">{name} {n}次</span>)}</div></section>
-        <p className="text-xs leading-6 text-secondary">本轮保留原统计口径：此处容量图按日/四周/自然月分桶；体重及有氧汇总沿用滚动一周/一月/三月筛选，边界可能不同。上方训练节奏独立按自然周与训练天数统计。</p>
-      </div></details>
-    </div>
+      <section className="trend-card" id="weight" aria-labelledby="weight-title">
+        <div className="section-head"><div><h2 id="weight-title">体重</h2><p>每日记录，不是训练评分</p></div><span className="trend-tag">{weightData.length} 条</span></div>
+        {weightData.length ? <>
+          <div className="trend-chart-box"><ResponsiveContainer width="100%" height={210}><LineChart data={weightData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--color-border)" />
+            <XAxis dataKey="ts" type="number" domain={weightDomain} ticks={weightTicks} tickFormatter={weightDateLabel} tick={tickStyle} tickLine={false} axisLine={false} />
+            <YAxis domain={['dataMin - 1', 'dataMax + 1']} tick={tickStyle} width={40} axisLine={false} tickLine={false} />
+            <Tooltip contentStyle={tooltipStyle} labelFormatter={(ts) => weightDateLabel(Number(ts))} formatter={(value) => [`${value} kg`, '体重']} />
+            <Line type="monotone" dataKey="weight" stroke="var(--color-accent-light)" strokeWidth={2} dot={{ r: 2 }} activeDot={{ r: 4 }} isAnimationActive={false} />
+          </LineChart></ResponsiveContainer></div>
+          <div className="weight-summary"><span>首次 {firstWeight?.weight} kg</span><span>最近 {lastWeight?.weight} kg</span>{firstWeight && lastWeight && <span className={lastWeight.weight - firstWeight.weight >= 0 ? 'is-up' : 'is-down'}>变化 {lastWeight.weight - firstWeight.weight >= 0 ? '+' : ''}{(lastWeight.weight - firstWeight.weight).toFixed(1)} kg</span>}</div>
+        </> : <p className="trend-empty-line">这个范围还没有体重记录。</p>}
+        <p className="trend-caption">体重曲线沿用既有滚动范围口径；主图按自然周/自然月计数。</p>
+        <WeightSheet showRow={false} requestOpen={weightOpen} />
+      </section>
+
+      <details className="trend-card trend-more" open>
+        <summary>更多分析</summary>
+        <section><h3>训练容量</h3><p className="trend-caption">总容量 {Math.round(volumeData.total).toLocaleString()} kg · 仅已完成正式组</p>{volumeData.total > 0 ? <div className="trend-chart-box"><ResponsiveContainer width="100%" height={190}><BarChart data={volumeData.data}><CartesianGrid vertical={false} stroke="var(--color-border)" /><XAxis dataKey="day" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis tick={tickStyle} width={42} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} formatter={(value) => [`${Math.round(Number(value)).toLocaleString()} kg`, '容量']} /><Bar dataKey="volume" name="容量" fill="var(--color-accent-light)" isAnimationActive={false} radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div> : <p className="trend-empty-line">该范围没有力量容量。</p>}</section>
+        <section><h3>部位分布</h3>{bodyPartData.length ? <div className="trend-chart-box"><ResponsiveContainer width="100%" height={200}><BarChart data={bodyPartData}><XAxis dataKey="name" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tick={tickStyle} width={30} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="count" name="次数" isAnimationActive={false} radius={[4, 4, 0, 0]}>{bodyPartData.map(item => <Cell key={item.name} fill={item.fill} />)}</Bar></BarChart></ResponsiveContainer></div> : <p className="trend-empty-line">该范围没有力量动作记录。</p>}</section>
+        <section><h3>有氧汇总</h3><p className="trend-caption">{aerobicStats.total} 次 · {Math.round(aerobicStats.totalDuration / 60)} 分钟 · {aerobicStats.totalDistance.toFixed(1)} km</p><div className="trend-pills">{Object.entries(aerobicStats.byType).map(([name, count]) => <span key={name}>{name} {count} 次</span>)}</div></section>
+      </details>
+    </>}
+
+    <ThumbDock
+      label={workspace.user ? '记录体重' : '登录后记录'}
+      onClick={() => { if (!workspace.user) navigate('/settings'); else setWeightOpen(value => value + 1) }}
+      disabled={workspace.loading}
+    />
   </div>
 }

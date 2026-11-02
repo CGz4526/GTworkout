@@ -1,16 +1,23 @@
-import { useState, useEffect, useRef } from 'react'
+import MotionLayer from '../components/MotionLayer'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { templateBodyPart } from '../lib/templateBodyPart'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { Play, Plus, X, Check, GripVertical, Trash2 } from 'lucide-react'
-import { db } from '../db'
-import { BODY_PARTS, DEFAULT_REPS, DEFAULT_SETS, type BodyPart, type WorkoutTemplate, type TemplateItem } from '../types'
-import Header from '../components/Header'
+import { useWorkspace } from '../data/useWorkspace'
+import { templateStore } from '../data/accountResources'
+import { addAccountExercise } from '../data/accountTraining'
+import { startTraining } from '../data/startTraining'
+import { GripVertical, Trash2, Layers } from 'lucide-react'
+import { Play, Plus, Check } from '../components/AppIcon'
+import { DEFAULT_REPS, DEFAULT_SETS, type WorkoutTemplate, type TemplateItem } from '../types'
+import PageHead from '../components/PageHead'
+import ExercisePicker from '../components/ExercisePicker'
 import { bodyPartMeta } from '../lib/bodyParts'
-import { normalizeTemplate, stepItemCount } from '../lib/template'
+import { normalizeTemplate, stepItemCount, MAX_WARMUP_SETS, type CountField } from '../lib/template'
 import { clampRestSeconds, resolveRestSeconds } from '../lib/rest'
+import { effectiveWarmupSets } from '../lib/templateWorkout'
 import RestField from '../components/RestField'
 import SetRepStepper, { CountStepper } from '../components/SetRepStepper'
-import { startTemplateSession, warmupCount, ensureTemplateExercise } from '../lib/templateWorkout'
 
 // 拖拽调序的状态。列表行高一致，所以目标槽位可以直接由位移除以 step 算出来。
 type DragMeta = {
@@ -38,11 +45,10 @@ export default function TemplateDetail() {
   const itemsRef = useRef<TemplateItem[]>([])
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
   const revision = useRef(0)
-  const allExercises = useLiveQuery(() => db.exercises.toArray()) ?? []
+  const workspace = useWorkspace(), allExercises = workspace.exercises
+  const store = useMemo(() => templateStore(workspace.account), [workspace.account])
 
   const [selectingExercise, setSelectingExercise] = useState(false)
-  const [selectTab, setSelectTab] = useState<BodyPart>('肩')
-  const [customName, setCustomName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
   // 拖动过程中的权威数据放 ref：pointerup 可能早于最后一次 pointermove 的
   // 重渲染落地，读 state 会拿到过期的 target。
@@ -52,8 +58,8 @@ export default function TemplateDetail() {
   const [announce, setAnnounce] = useState('')
 
   useEffect(() => {
-    if (templateId) {
-      db.templates.get(templateId).then((raw) => {
+    if (templateId && !workspace.loading) {
+      store.get(templateId).then((raw) => {
         if (!raw) {
           navigate('/')
           return
@@ -65,7 +71,7 @@ export default function TemplateDetail() {
         setItems(itemsRef.current)
       }).catch(() => setError('模板读取失败，请返回重试。'))
     }
-  }, [templateId, navigate])
+  }, [templateId, navigate, store, workspace.loading])
 
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
@@ -87,7 +93,7 @@ export default function TemplateDetail() {
     pendingWrites.current += 1
     setSaving(true)
     saveQueue.current = saveQueue.current.then(async () => {
-      const count = await db.templates.update(templateId, { items: next })
+      const count = await store.update(templateId, { items: next })
       if (!count) throw new Error('模板已不存在')
       if (revision.current === currentRevision) setSaved(true)
     }).catch(() => setError('模板保存失败，修改仍保留在本页，请重试保存。')).finally(() => {
@@ -96,7 +102,6 @@ export default function TemplateDetail() {
     })
   }
 
-  const filteredExercises = allExercises.filter(e => e.bodyPart === selectTab && typeof e.name === 'string' && e.name.toLowerCase().includes(customName.trim().toLowerCase()))
 
   const addExercise = (exerciseId: string, exerciseName: string) => {
     if (items.some((i) => i.exerciseId === exerciseId)) return
@@ -104,30 +109,45 @@ export default function TemplateDetail() {
     setSelectingExercise(false)
   }
 
-  const addCustomExercise = async () => {
-    const n = customName.trim()
-    if (!n) return
-
-    let exId: string
-    try { exId = await ensureTemplateExercise(n, selectTab) }
-    catch { setError('动作未能保存，请重试。'); return }
-    setCustomName('')
-    setSelectingExercise(false)
-    if (items.some((i) => i.exerciseId === exId)) return
-    editItems(previous => previous.some(row => row.exerciseId === exId) ? previous : [...previous, { exerciseId: exId, exerciseName: n, defaultSets: DEFAULT_SETS, defaultReps: DEFAULT_REPS }])
+  const addCustomExercise = async (name: string, part: string) => {
+    if (!workspace.account) throw new Error('请先登录')
+    const existing = allExercises.find(row=>row.name===name && row.bodyPart===part)
+    const id = existing?.id ?? crypto.randomUUID()
+    if (!existing) await addAccountExercise(workspace.account,{id,name,bodyPart:part})
+    addExercise(id,name)
   }
 
+  // 删除动作会立刻自动保存，没有撤销——所以先确认一次。
+  const [removing, setRemoving] = useState<{ index: number; name: string } | null>(null)
   const removeItem = (idx: number) => {
+    const item = itemsRef.current[idx]
+    if (!item) return
+    setRemoving({ index: idx, name: item.exerciseName })
+  }
+
+  const applyRemoveItem = (idx: number) => {
+    setRemoving(null)
     editItems(previous => previous.filter((_, i) => i !== idx))
   }
 
-  // 工作组至少1组、次数至少1次；移除整项使用明确的移除动作按钮。
-  const stepItem = (idx: number, field: 'defaultSets' | 'defaultReps', delta: number) => {
+  // 组数 / 次数 / 热身组都走同一个串行保存入口，和组间歇一致。
+  const stepCount = (idx: number, field: CountField, delta: number) => {
     editItems((prev) => {
       const item = prev[idx]
       if (!item) return prev
       const next = [...prev]
       next[idx] = { ...item, [field]: stepItemCount(field, item[field], delta) }
+      return next
+    })
+  }
+
+  // 热身组一旦手动调整就写成显式值；之前 undefined 表示「按动作名自动判断」。
+  const setWarmup = (idx: number, value: number) => {
+    editItems((prev) => {
+      const item = prev[idx]
+      if (!item) return prev
+      const next = [...prev]
+      next[idx] = { ...item, warmupSets: Math.max(0, Math.min(MAX_WARMUP_SETS, Math.round(value))) }
       return next
     })
   }
@@ -236,7 +256,7 @@ export default function TemplateDetail() {
     setError('')
     try {
       await saveQueue.current
-      const id = await startTemplateSession(template.id, itemsRef.current)
+      if (!workspace.account) throw new Error('请先登录'); const id = await startTraining(workspace.account, template.name, itemsRef.current)
       navigate(`/session/${id}`)
     } catch {
       setError('未能开始训练，模板编辑已保留，请重试。')
@@ -254,36 +274,24 @@ export default function TemplateDetail() {
   }
 
   const exerciseById = new Map(allExercises.map((e) => [e.id, e]))
-  const bodyPartCounts: Record<string, number> = {}
-  for (const item of items) {
-    const ex = exerciseById.get(item.exerciseId)
-    if (ex) bodyPartCounts[ex.bodyPart] = (bodyPartCounts[ex.bodyPart] || 0) + 1
-  }
-  const bp = Object.entries(bodyPartCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '肩'
-  const meta = bodyPartMeta(bp)
-  const Icon = meta.icon
+  const bp = templateBodyPart({...template,items},allExercises)
+  const Icon = bp ? bodyPartMeta(bp).icon : Layers
 
   return (
-    <div className="template-preview">
-      <Header
-        title={template.name}
-        showBack
-        rightAction={
-          saving ? <span role="status" className="text-xs text-secondary">保存中…</span> : saved ? (
-            <span className="flex items-center gap-1 text-accent-light text-xs font-medium">
-              <Check size={13} />
-              已保存
-            </span>
-          ) : undefined
-        }
-      />
+    <div className="cockpit-page template-detail-page">
+      <PageHead title={template.name} subtitle="模板预览" onBack={() => navigate('/templates')} action={saving ? <span role="status" className="state-line">保存中…</span> : saved ? <span className="state-line"><Check size={13} /> 已保存</span> : undefined} />
 
-      <div className="mx-auto max-w-3xl px-4 py-6 md:px-8">
+      <div className="template-detail-content">
         {error && <div role="alert" className="mb-4 text-sm text-red-500">{error}<button className="ui-secondary ml-2" onClick={() => editItems(itemsRef.current)}>重试保存</button></div>}
         <section className="plan-overview">
           <span className="plan-symbol"><Icon size={26} /></span>
-          <div className="min-w-0"><p className="ui-eyebrow">预设模板 · {bp}</p><h2 className="mt-2 text-3xl font-semibold tracking-tight">{template.name}</h2><p className="mt-2 text-sm text-secondary">调整自动保存</p></div>
-          <div className="plan-totals"><div><strong>{items.length}</strong><span>动作</span></div><div><strong>{items.reduce((n, i) => n + i.defaultSets, 0)}</strong><span>工作组</span></div><div><strong>{items.reduce((n, i) => n + warmupCount(i.warmupSets), 0)}</strong><span>热身组</span></div></div>
+          {/* 模板名已经在吸顶页头里，这里再写一遍就是同屏两次；改成更有用的统计 */}
+          <div className="min-w-0"><p className="ui-eyebrow">我的模板 · {bp ?? '综合'}</p><p className="mt-2 text-sm text-secondary">拖动排序 · 修改自动保存</p></div>
+          <div className="plan-totals">
+            <div><strong>{items.length}</strong><span>动作</span></div>
+            <div><strong>{items.reduce((n, item) => n + effectiveWarmupSets(item), 0)}</strong><span>热身组</span></div>
+            <div><strong>{items.reduce((n, item) => n + item.defaultSets, 0)}</strong><span>工作组</span></div>
+          </div>
         </section>
 
         {/* Section header */}
@@ -326,7 +334,7 @@ export default function TemplateDetail() {
                 {/* 入场动画放在内层：animate-fade-in 的 fill-mode 会一直占着
                     transform，放在外层会把拖拽的 translateY 顶掉 */}
                 <div
-                  className="flex flex-wrap items-center gap-2 p-4"
+                  className="template-edit-heading"
                   style={{ animationDelay: `${Math.min(idx, 8) * 0.03}s` }}
                 >
                   <button
@@ -353,18 +361,24 @@ export default function TemplateDetail() {
                     <Trash2 size={16} />
                   </button>
                 </div>
-                <div className="border-t border-border p-4 space-y-4">
+                <div className="template-edit-fields">
                   <SetRepStepper
                     sets={item.defaultSets}
                     reps={item.defaultReps}
-                    onStep={(f, d) => stepItem(idx, f, d)}
+                    onStep={(field, delta) => stepCount(idx, field, delta)}
                   />
-                  <div className="warmup-field"><div><span className="text-sm font-medium">热身组</span><p className="mt-1 text-xs text-secondary">不计训练容量</p></div><CountStepper label="热身组" value={warmupCount(item.warmupSets)} minimum={0} maximum={10} onStep={delta => editItems(prev => prev.map((row, i) => i === idx ? { ...row, warmupSets: warmupCount(row.warmupSets) + delta } : row))} /></div>
                   <RestField
                     value={resolveRestSeconds(item, allExercises.find((e) => e.id === item.exerciseId))}
                     overridden={typeof item.restSeconds === 'number'}
                     onChange={(s) => setRest(idx, s)}
                     onReset={() => resetRest(idx)}
+                  />
+                  <CountStepper
+                    value={effectiveWarmupSets(item)}
+                    label="热身组"
+                    minimum={0}
+                    maximum={MAX_WARMUP_SETS}
+                    onStep={(delta) => setWarmup(idx, effectiveWarmupSets(item) + delta)}
                   />
                 </div>
               </div>
@@ -404,73 +418,16 @@ export default function TemplateDetail() {
         </button>
       </div>
 
-      {selectingExercise && (
-        <div className="exercise-picker fixed inset-0 z-50 bg-surface-0 flex flex-col animate-fade-in">
-          <div className="mx-auto flex w-full max-w-lg items-center justify-between px-4 h-14 border-b border-border bg-surface-0/80 backdrop-blur-xl">
-            <h3 className="text-primary font-semibold">选择动作</h3>
-            <button onClick={() => { setSelectingExercise(false); setCustomName('') }} className="ui-icon-button" aria-label="关闭动作选择">
-              <X size={22} className="text-secondary" />
-            </button>
-          </div>
+      <MotionLayer open={selectingExercise} kind="picker" native={false}>{selectingExercise && <ExercisePicker exercises={allExercises} selectedIds={items.map(item=>item.exerciseId)} title="选择模板动作" onSelect={item=>addExercise(item.id,item.name)} onCreate={addCustomExercise} onClose={()=>setSelectingExercise(false)}/>}</MotionLayer>
 
-          <div className="mx-auto w-full max-w-lg px-4 py-3 border-b border-border">
-            <div className="flex items-center gap-2">
-              <input
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addCustomExercise()}
-                aria-label="搜索或新增模板动作" placeholder="搜索或新增动作"
-                className="min-w-0 flex-1 bg-surface-2 text-primary px-4 py-2.5 rounded-xl text-sm outline-none border border-border focus:border-accent/50 transition-colors placeholder:text-muted"
-              />
-              <button
-                onClick={addCustomExercise}
-                disabled={!customName.trim()}
-                className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center active:bg-accent/20 disabled:opacity-30"
-              >
-                <Check size={18} className="text-accent-light" />
-              </button>
-            </div>
-          </div>
+      <ConfirmDialog
+        open={removing !== null}
+        title={removing ? `从模板中删除“${removing.name}”？` : ''}
+        description="删除后会立即保存，模板里这个动作的组数、次数和热身设置都会一起消失。已有训练记录不受影响。"
+        choices={removing ? [{ label: '删除这个动作', tone: 'danger' as const, onSelect: () => applyRemoveItem(removing.index) }] : []}
+        onCancel={() => setRemoving(null)}
+      />
 
-          <div className="mx-auto flex w-full max-w-lg flex-wrap gap-2 px-4 py-3 border-b border-border no-scrollbar">
-            {BODY_PARTS.map((b) => (
-              <button
-                key={b}
-                onClick={() => setSelectTab(b)}
-                className={`shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${
-                  selectTab === b
-                    ? 'bg-accent text-white'
-                    : 'bg-surface-1 text-secondary border border-border'
-                }`}
-              >
-                {b}
-              </button>
-            ))}
-          </div>
-
-          <div className="mx-auto w-full max-w-lg flex-1 overflow-y-auto px-4 py-3">
-            {filteredExercises.map((ex) => {
-              const disabled = items.some((i) => i.exerciseId === ex.id)
-              const m = bodyPartMeta(ex.bodyPart)
-              const ExIcon = m.icon
-              return (
-                <button
-                  key={ex.id}
-                  onClick={() => addExercise(ex.id, ex.name)}
-                  disabled={disabled}
-                  className="w-full flex items-center gap-3 text-left p-3.5 bg-surface-1 rounded-2xl mb-2 disabled:opacity-30 active:bg-surface-2 border border-border shadow-card tap-soft"
-                >
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${m.soft}`}>
-                    <ExIcon size={15} className={m.text} />
-                  </span>
-                  <span className="text-primary text-sm font-medium flex-1">{ex.name}</span>
-                  {disabled && <Check size={15} className="text-accent" />}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

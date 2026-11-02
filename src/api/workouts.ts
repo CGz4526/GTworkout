@@ -8,7 +8,7 @@ export interface LiveSession {
   startedAt?: string; templateName?: string; notes?: string; distanceKm?: number
   diet?: 'low' | 'mid' | 'high' | 'cheat'; exercises: LiveExercise[]
 }
-export interface LiveView { session: LiveSession; version: number; editorDeviceId: string; updatedAt: string }
+export interface LiveView { archived?: boolean; session: LiveSession; version: number; editorDeviceId: string; updatedAt: string }
 export interface LivePage { items: LiveView[]; nextCursor: string | null }
 
 export async function liveRead<T>(path: string, account: string): Promise<T> {
