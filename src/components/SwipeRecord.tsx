@@ -4,7 +4,7 @@ import { Trash2 } from 'lucide-react'
 import { historySwipeOffset, snapHistorySwipe } from '../lib/historySwipe'
 
 /**
- * 历史卡片左右滑：右滑露出左侧「再次训练」，左滑露出右侧「删除」；
+ * 历史卡片左右滑：右滑露出左侧「继续训练」，左滑露出右侧「删除」；
  * 纵向滚动优先，松手吸附，不因滑到底直接误删。
  */
 export default function SwipeRecord({ label, onContinue, onDelete, children }: {
@@ -54,41 +54,35 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
     if (offset.current !== 0) setOffset(0)
   }
 
+  const isOpen = offsetLeft !== 0
+
   return (
-    <div className="relative overflow-hidden rounded-2xl">
-      {onContinue && (
-        <div
-          className="absolute left-0 inset-y-0 w-20 flex items-center justify-center bg-teal-600 text-white"
-          hidden={offsetLeft <= 0}
-          aria-hidden={offsetLeft <= 0}
-        >
+    <div className={`relative rounded-2xl ${isOpen ? 'overflow-hidden' : ''}`}>
+      {onContinue && offsetLeft > 0 && (
+        <div className="absolute left-0 inset-y-0 w-20 pr-1.5 flex items-stretch">
           <button
             type="button"
-            tabIndex={offsetLeft > 0 ? 0 : -1}
+            tabIndex={0}
             onClick={event => { event.stopPropagation(); setOffset(0); onContinue() }}
-            aria-label="再次训练"
-            className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-medium"
+            aria-label="继续训练"
+            className="w-full rounded-2xl bg-teal-600 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-semibold shadow-xs active:scale-95 transition"
           >
-            <Play size={16} />
-            <span>再次训练</span>
+            <Play size={15} fill="currentColor" />
+            <span>继续训练</span>
           </button>
         </div>
       )}
 
-      {onDelete && (
-        <div
-          className="absolute right-0 inset-y-0 w-20 flex items-center justify-center bg-red-500 text-white"
-          hidden={offsetLeft >= 0}
-          aria-hidden={offsetLeft >= 0}
-        >
+      {onDelete && offsetLeft < 0 && (
+        <div className="absolute right-0 inset-y-0 w-20 pl-1.5 flex items-stretch">
           <button
             type="button"
-            tabIndex={offsetLeft < 0 ? 0 : -1}
+            tabIndex={0}
             onClick={event => { event.stopPropagation(); setOffset(0); onDelete() }}
             aria-label="删除记录"
-            className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-medium"
+            className="w-full rounded-2xl bg-red-500 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-semibold shadow-xs active:scale-95 transition"
           >
-            <Trash2 size={16} />
+            <Trash2 size={15} />
             <span>删除</span>
           </button>
         </div>

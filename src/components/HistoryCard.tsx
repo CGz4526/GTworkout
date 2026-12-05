@@ -26,7 +26,7 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
 
   if (kind === 'rest') {
     return (
-      <article className="anim-row rounded-xl border border-border bg-surface-1/40 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-muted">
+      <article className="anim-row rounded-2xl border border-dashed border-border/80 bg-surface-1/50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-muted">
         <button type="button" className="flex-1 text-left flex items-center gap-2 min-w-0" onClick={onOpen}>
           <span className="font-medium text-secondary">休息日</span>
           {weight !== undefined && <span>· {weight} kg</span>}
@@ -51,15 +51,19 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
     ? (session.distance != null ? `${session.distance.toFixed(1)} km` : '有氧训练')
     : `${session.exercises.length} 动作 · ${completedSets} 组${volume > 0 ? ` · ${Math.round(volume).toLocaleString()} kg` : ''}`
 
+  const accentCard = kind === 'strength'
+    ? 'border-l-4 border-l-teal-500 bg-gradient-to-r from-teal-500/[0.06] via-surface-1 to-surface-1'
+    : 'border-l-4 border-l-sky-500 bg-gradient-to-r from-sky-500/[0.05] via-surface-1 to-surface-1'
+
   return (
-    <article className="anim-row spotlight-card px-3.5 py-2.5 space-y-1.5">
+    <article className={`anim-row spotlight-card px-3.5 py-3 space-y-1.5 ${accentCard}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span
-            className={`px-2 py-0.5 rounded-md text-xs font-medium shrink-0 ${
+            className={`px-2 py-0.5 rounded-md text-xs font-semibold shrink-0 ${
               kind === 'strength'
-                ? 'bg-accent-soft text-accent-light'
-                : 'bg-surface-2 text-primary'
+                ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
             }`}
           >
             {kind === 'strength' ? '力量' : '有氧'}

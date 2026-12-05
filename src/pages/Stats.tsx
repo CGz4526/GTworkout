@@ -58,6 +58,7 @@ export default function Stats() {
   const [timeRange, setTimeRange] = useState<TrendRange>('3m')
   const [periodOffset, setPeriodOffset] = useState(0)
   const [selectedDay, setSelectedDay] = useState(today)
+  const [calSelectedDay, setCalSelectedDay] = useState(today)
   const [weightOpen, setWeightOpen] = useState(0)
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date()
@@ -193,20 +194,36 @@ export default function Stats() {
   const lastDayKey = allDays[allDays.length - 1].key
   const maxSelectable = lastDayKey < today ? lastDayKey : today
 
-  const frequencyChartData = frequency.weeks.map(week => ({
-    ...week,
-    restLabel: week.restDays && week.total === 0 ? week.restDays : undefined,
-    strengthLabel: !week.aerobicOnly && !week.both ? week.total : undefined,
-    aerobicLabel: !week.both ? week.total : undefined,
-    bothLabel: week.total,
-  }))
+  const frequencyChartData = frequency.weeks.map(week => {
+    const label = week.total > 0 ? `${week.total}天` : undefined
+    return {
+      ...week,
+      restLabel: week.restDays > 0 ? label : undefined,
+      bothLabel: week.restDays === 0 && week.both > 0 ? label : undefined,
+      aerobicLabel: week.restDays === 0 && week.both === 0 && week.aerobicOnly > 0 ? label : undefined,
+      strengthLabel: week.restDays === 0 && week.both === 0 && week.aerobicOnly === 0 && week.strengthOnly > 0 ? label : undefined,
+    }
+  })
+  const freqTotals = frequency.weeks.reduce(
+    (acc, w) => ({
+      strengthOnly: acc.strengthOnly + w.strengthOnly,
+      aerobicOnly: acc.aerobicOnly + w.aerobicOnly,
+      both: acc.both + w.both,
+      restDays: acc.restDays + w.restDays,
+    }),
+    { strengthOnly: 0, aerobicOnly: 0, both: 0, restDays: 0 },
+  )
   const firstWeight = weightData[0], lastWeight = weightData[weightData.length - 1]
   const tooltipStyle = { backgroundColor: 'var(--color-surface-1)', border: '1px solid var(--color-border)', borderRadius: 12, color: 'var(--color-primary)', fontSize: 12 }
   const tickStyle = { fontSize: 11, fill: 'var(--color-secondary)' }
   const monthCells = calendarData.weeks.flat()
-  const monthStrength = monthCells.filter(cell => cell.strength).length
-  const monthAerobic = monthCells.filter(cell => cell.aerobic).length
-  const monthDays = monthCells.filter(cell => cell.strength || cell.aerobic).length
+  const monthStrengthOnly = monthCells.filter(cell => cell.strength && !cell.aerobic).length
+  const monthAerobicOnly = monthCells.filter(cell => cell.aerobic && !cell.strength).length
+  const monthMixed = monthCells.filter(cell => cell.strength && cell.aerobic).length
+  const monthRest = monthCells.filter(cell => cell.rest && !cell.strength && !cell.aerobic).length
+  const calSelectedSessions = sessions.filter(session => session.finished && localDateKeyOf(session.date) === calSelectedDay)
+  const calSelectedDate = localNoonOf(calSelectedDay)
+  const calSelectedLabel = `${calSelectedDate.getMonth() + 1}月${calSelectedDate.getDate()}日 ${calSelectedDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`
 
   const moveDay = (delta: number) => {
     const next = allDays[selectedIndex + delta]
@@ -304,57 +321,97 @@ export default function Stats() {
           </section>
 
           {/* Interactive Calendar */}
-          <details className="spotlight-card p-4 space-y-3" open>
-            <summary className="text-sm font-semibold text-primary cursor-pointer flex items-center justify-between">
-              <span>训练月历</span>
-              <span className="text-xs font-normal text-muted">力训 {monthStrength} 天 · 有氧 {monthAerobic} 天 · 共 {monthDays} 天</span>
-            </summary>
-            <div className="flex items-center justify-between pt-2">
-              <button type="button" aria-label="上个月" className="ui-icon-button w-8 h-8" onClick={() => setCal(-1)}><ChevronLeft size={15} /></button>
-              <button type="button" className="text-sm font-semibold text-primary" onClick={() => { const now = new Date(); setCalMonth({ year: now.getFullYear(), month: now.getMonth() }) }}>{calLabel}</button>
-              <button type="button" aria-label="下个月" className="ui-icon-button w-8 h-8" onClick={() => setCal(1)}><ChevronRight size={15} /></button>
+          <section className="spotlight-card p-4 space-y-3" aria-labelledby="calendar-title">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="calendar-title" className="text-sm font-semibold text-primary">训练月历</h2>
+              <div className="flex items-center gap-1.5">
+                <button type="button" aria-label="上个月" className="w-7 h-7 rounded-lg bg-surface-2 text-secondary inline-flex items-center justify-center" onClick={() => setCal(-1)}><ChevronLeft size={14} /></button>
+                <button type="button" className="text-xs font-semibold text-primary px-1.5 tabular-nums" onClick={() => { const now = new Date(); setCalMonth({ year: now.getFullYear(), month: now.getMonth() }); setCalSelectedDay(today) }}>{calLabel}</button>
+                <button type="button" aria-label="下个月" className="w-7 h-7 rounded-lg bg-surface-2 text-secondary inline-flex items-center justify-center" onClick={() => setCal(1)}><ChevronRight size={14} /></button>
+              </div>
             </div>
+
+            <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="rounded-xl bg-teal-500/10 border border-teal-500/25 py-1.5">
+                <strong className="block text-sm font-semibold text-teal-700 dark:text-teal-300 tabular-nums">{monthStrengthOnly}</strong>
+                <span className="text-[10px] text-muted">仅力量</span>
+              </div>
+              <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 py-1.5">
+                <strong className="block text-sm font-semibold text-sky-700 dark:text-sky-300 tabular-nums">{monthAerobicOnly}</strong>
+                <span className="text-[10px] text-muted">仅有氧</span>
+              </div>
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 py-1.5">
+                <strong className="block text-sm font-semibold text-amber-700 dark:text-amber-300 tabular-nums">{monthMixed}</strong>
+                <span className="text-[10px] text-muted">力+氧</span>
+              </div>
+              <div className="rounded-xl bg-surface-0 border border-border py-1.5">
+                <strong className="block text-sm font-semibold text-secondary tabular-nums">{monthRest}</strong>
+                <span className="text-[10px] text-muted">休息</span>
+              </div>
+            </div>
+
             <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-              {WEEKDAYS.map(day => <span key={day} className="text-muted py-1">{day}</span>)}
+              {WEEKDAYS.map(day => <span key={day} className="text-[11px] text-muted py-1 font-medium">{day}</span>)}
               {monthCells.map((cell, index) => {
                 if (!cell.day) return <span key={index} />
                 const key = toLocalDateKey(new Date(calMonth.year, calMonth.month, cell.day))
                 const status = calendarDayStatus(key, cell, today)
                 const isToday = key === today
+                const isPicked = key === calSelectedDay
                 const cellStyle =
                   status === 'strength'
-                    ? 'bg-teal-500/18 border-teal-500/45 text-teal-700 dark:text-teal-300 font-semibold'
+                    ? 'bg-teal-500/16 border-teal-500/40 text-teal-800 dark:text-teal-200 font-semibold'
                     : status === 'aerobic'
-                      ? 'bg-sky-500/18 border-sky-500/45 text-sky-700 dark:text-sky-300 font-semibold'
+                      ? 'bg-sky-500/16 border-sky-500/40 text-sky-800 dark:text-sky-200 font-semibold'
                       : status === 'mixed'
-                        ? 'bg-cyan-500/22 border-cyan-500/50 text-cyan-800 dark:text-cyan-200 font-semibold'
+                        ? 'bg-amber-500/18 border-amber-500/45 text-amber-800 dark:text-amber-200 font-semibold'
                         : status === 'rest'
-                          ? 'bg-surface-2/90 border-border text-muted'
-                          : 'bg-transparent border-transparent text-secondary hover:bg-surface-2/50'
+                          ? 'bg-surface-2/85 border-border text-muted'
+                          : 'bg-surface-0/50 border-transparent text-secondary hover:bg-surface-2/50'
                 return (
                   <button
                     key={index}
                     type="button"
                     disabled={status === 'future'}
                     aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${isToday ? '，今天' : ''}`}
-                    onClick={() => navigate(`/history?from=${key}&to=${key}`)}
-                    className={`relative h-9 rounded-lg flex flex-col items-center justify-center text-xs border transition ${cellStyle} ${
-                      isToday ? 'ring-1.5 ring-primary' : ''
+                    onClick={() => setCalSelectedDay(key)}
+                    className={`relative h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs border transition ${cellStyle} ${
+                      isPicked ? 'ring-1.5 ring-primary' : isToday ? 'ring-1 ring-accent' : ''
                     } ${status === 'future' ? 'opacity-25' : ''}`}
                   >
-                    <span>{cell.day}</span>
-                    {status === 'rest' && <Coffee size={9} className="opacity-70" />}
+                    <span className="leading-none tabular-nums">{cell.day}</span>
+                    {status === 'strength' && <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />}
+                    {status === 'aerobic' && <i className="w-1.5 h-1.5 rounded-full bg-sky-500" />}
+                    {status === 'mixed' && (
+                      <span className="inline-flex gap-0.5">
+                        <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+                        <i className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      </span>
+                    )}
+                    {status === 'rest' && <Coffee size={9} className="opacity-65" />}
                   </button>
                 )
               })}
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted pt-1">
-              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-teal-500/25 border border-teal-500/50 inline-block" /> 力量</span>
-              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-sky-500/25 border border-sky-500/50 inline-block" /> 有氧</span>
-              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-cyan-500/30 border border-cyan-500/55 inline-block" /> 双练</span>
-              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-surface-2 border border-border inline-block" /> 休息</span>
+
+            <div className="rounded-xl bg-surface-0 border border-border px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <strong className="text-primary font-semibold">{calSelectedLabel}</strong>
+                <p className="text-muted truncate mt-0.5">
+                  {calSelectedSessions.length > 0
+                    ? calSelectedSessions.map(s => `${s.templateName?.trim() || (s.aerobic ? '有氧' : '训练')}${s.duration > 0 ? `(${Math.max(1, Math.round(s.duration / 60))}分)` : ''}`).join(' · ')
+                    : '当日暂无记录'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate(`/history?from=${calSelectedDay}&to=${calSelectedDay}`)}
+                className="text-accent-light font-semibold shrink-0"
+              >
+                查看 ›
+              </button>
             </div>
-          </details>
+          </section>
 
           {/* Weight Trend */}
           <section className="spotlight-card p-4 space-y-3" id="weight" aria-labelledby="weight-title">
@@ -396,24 +453,61 @@ export default function Stats() {
 
           {/* 6-Week Frequency */}
           <section className="spotlight-card p-4 space-y-3" aria-labelledby="frequency-title">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 id="frequency-title" className="text-sm font-semibold text-primary">最近六周频率</h2>
-                <p className="text-xs text-muted">本周 {frequency.current.total} 天 · 周均 {frequency.average?.toFixed(1) ?? '—'} 天</p>
+                <p className="text-xs text-muted">本周 {frequency.current.total} 天开练 · 周均 {frequency.average?.toFixed(1) ?? '—'} 天</p>
               </div>
+              <span className="text-[11px] text-muted">满格 = 7 天</span>
             </div>
-            {frequency.weeks.some(week => week.total) ? (
-              <div className="h-48 w-full">
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-secondary tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <i className="w-2.5 h-2.5 rounded-[3px] inline-block" style={{ backgroundColor: 'var(--color-frequency-strength)' }} />
+                仅力量 {freqTotals.strengthOnly}天
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="w-2.5 h-2.5 rounded-[3px] inline-block" style={{ backgroundColor: 'var(--color-frequency-aerobic)' }} />
+                仅有氧 {freqTotals.aerobicOnly}天
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="w-2.5 h-2.5 rounded-[3px] inline-block" style={{ backgroundColor: 'var(--color-frequency-mixed)' }} />
+                力+氧 {freqTotals.both}天
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <i className="w-2.5 h-2.5 rounded-[3px] inline-block" style={{ backgroundColor: 'var(--color-frequency-rest)' }} />
+                休息 {freqTotals.restDays}天
+              </span>
+            </div>
+
+            {frequency.weeks.some(week => week.total || week.restDays) ? (
+              <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={frequencyChartData} margin={{ top: 16, right: 4, left: -28, bottom: 0 }} barCategoryGap="35%">
-                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
+                  <BarChart data={frequencyChartData} margin={{ top: 18, right: 4, left: -26, bottom: 0 }} barCategoryGap="30%">
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--color-border)" />
                     <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} interval={0} />
-                    <YAxis interval={0} domain={[0, 7]} ticks={[0, 1, 2, 3, 4, 5, 6, 7]} tick={tickStyle} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--color-surface-2)' }} formatter={(value, name) => [`${value} 天`, name]} labelFormatter={(_, payload) => { const week = payload?.[0]?.payload as FrequencyWeek | undefined; return week ? `${week.from} 至 ${week.to}` : '' }} />
-                    <Bar dataKey="restDays" name="休息" stackId="days" fill="var(--color-frequency-rest)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="restLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-                    <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="var(--color-frequency-aerobic)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="aerobicLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-                    <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-frequency-strength)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="strengthLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-                    <Bar dataKey="both" name="力量+有氧" stackId="days" fill="var(--color-frequency-mixed)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="bothLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+                    <YAxis interval={0} domain={[0, 7]} ticks={[0, 2, 4, 6, 7]} tick={tickStyle} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      cursor={{ fill: 'var(--color-surface-2)', opacity: 0.5 }}
+                      formatter={(value, name) => [`${value} 天`, name]}
+                      labelFormatter={(_, payload) => {
+                        const week = payload?.[0]?.payload as FrequencyWeek | undefined
+                        return week ? `${week.from} 至 ${week.to}（共练 ${week.total} 天）` : ''
+                      }}
+                    />
+                    <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-frequency-strength)" maxBarSize={30} isAnimationActive={false}>
+                      <LabelList dataKey="strengthLabel" position="top" fill="var(--color-primary)" fontSize={11} fontWeight={600} />
+                    </Bar>
+                    <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="var(--color-frequency-aerobic)" maxBarSize={30} isAnimationActive={false}>
+                      <LabelList dataKey="aerobicLabel" position="top" fill="var(--color-primary)" fontSize={11} fontWeight={600} />
+                    </Bar>
+                    <Bar dataKey="both" name="力量+有氧" stackId="days" fill="var(--color-frequency-mixed)" maxBarSize={30} isAnimationActive={false}>
+                      <LabelList dataKey="bothLabel" position="top" fill="var(--color-primary)" fontSize={11} fontWeight={600} />
+                    </Bar>
+                    <Bar dataKey="restDays" name="休息" stackId="days" fill="var(--color-frequency-rest)" maxBarSize={30} radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                      <LabelList dataKey="restLabel" position="top" fill="var(--color-primary)" fontSize={11} fontWeight={600} />
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>

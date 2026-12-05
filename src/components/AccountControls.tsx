@@ -15,6 +15,7 @@ export default function AccountControls() {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [repairNotice, setRepairNotice] = useState('')
 
   const [profileOpen, setProfileOpen] = useState(false)
   const [displayNameDraft, setDisplayNameDraft] = useState('')
@@ -37,9 +38,10 @@ export default function AccountControls() {
 
   async function clearSyncIssues() {
     if (!user || busy) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setRepairNotice('')
     try {
       const db = accountDatabase(user.id)
+      // Step 1: reset retry counters and attempt one clean sync pass
       await db.transaction('rw', db.sessions, db.outbox, db.resources, db.resourceOutbox, async () => {
         for (const row of await db.sessions.toArray()) {
           if (row.state === 'FAILED' || row.state === 'AUTH_REQUIRED' || row.state === 'CONFLICT') {
@@ -60,7 +62,52 @@ export default function AccountControls() {
       })
       await retryTraining(user.id)
       await syncResources(user.id)
+
+      // Step 2: purge any permanently rejected/corrupt intents still stuck after retry, then reconcile from cloud
+      let purged = 0
+      await db.transaction('rw', db.sessions, db.outbox, db.resources, db.resourceOutbox, async () => {
+        for (const row of await db.sessions.toArray()) {
+          if (row.state === 'FAILED' || row.state === 'CONFLICT' || row.state === 'AUTH_REQUIRED') {
+            for (const intent of await db.outbox.where('resourceId').equals(row.id).toArray()) {
+              await db.outbox.delete(intent.id)
+              purged++
+            }
+            if (!row.version) {
+              await db.sessions.delete(row.id)
+            } else {
+              await db.sessions.update(row.id, { state: 'SYNCED', error: undefined })
+            }
+          }
+        }
+        for (const intent of await db.outbox.toArray()) {
+          if (intent.attempts >= 6) {
+            await db.outbox.delete(intent.id)
+            purged++
+          }
+        }
+        for (const res of await db.resources.toArray()) {
+          if (res.state === 'CONFLICT') {
+            for (const rIntent of await db.resourceOutbox.where('resourceId').equals(res.id).toArray()) {
+              await db.resourceOutbox.delete(rIntent.id)
+              purged++
+            }
+            if (!res.version) {
+              await db.resources.delete(res.id)
+            } else {
+              await db.resources.update(res.id, { state: 'SYNCED', error: undefined })
+            }
+          }
+        }
+        for (const rIntent of await db.resourceOutbox.toArray()) {
+          if (rIntent.blocked) {
+            await db.resourceOutbox.delete(rIntent.id)
+            purged++
+          }
+        }
+      })
+
       await refresh()
+      setRepairNotice(purged > 0 ? `已清理 ${purged} 条异常同步队列并拉取云端最新数据` : '同步状态已恢复正常')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '重置失败，请稍后重试')
     } finally {
@@ -187,6 +234,7 @@ export default function AccountControls() {
               退出登录
             </button>
           </div>
+          {repairNotice && <p role="status" className="text-xs text-accent-light font-medium">{repairNotice}</p>}
           {message && <p className="text-xs text-secondary">{message}</p>}
         </div>
       ) : (

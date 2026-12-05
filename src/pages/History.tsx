@@ -262,7 +262,7 @@ export default function History() {
       <SheetFrame open={!!menuId} title={menuSession?.templateName?.trim() || '记录操作'} onClose={() => setMenuId(null)}>
         <div className="more-links">
           <button type="button" className="more-link" onClick={() => { setMenuId(null); if (menuId) navigate(`/session-detail/${menuId}`) }}><span>查看详情</span><span>›</span></button>
-          {menuSession && !isRestSession(menuSession) && <button type="button" className="more-link" onClick={() => menuId && void continueSession(menuId)}><span>再次训练</span><span>›</span></button>}
+          {menuSession && !isRestSession(menuSession) && <button type="button" className="more-link" onClick={() => menuId && void continueSession(menuId)}><span>继续本次训练</span><span>›</span></button>}
           <button type="button" className="more-link is-danger" onClick={() => menuId && requestDelete(menuId)}><span>删除记录</span><span>›</span></button>
         </div>
       </SheetFrame>
