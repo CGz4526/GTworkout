@@ -8,10 +8,10 @@ let result
 const identity = { user: { id: 'A' }, ready: true, checking: false, message: '' }
 const module = { exports: {} }
 const mocks = {
-  react: { createContext: value => ({ value }), useContext: context => context.value, useMemo: fn => fn() },
+  react: { createContext: value => ({ value }), useContext: context => context.value, useMemo: fn => fn(), useRef: () => ({ current: null }), useEffect: () => {} },
   'dexie-react-hooks': { useLiveQuery: () => { queries++; return result } },
   './accountContext': { useAccount: () => identity },
-  './accountTraining': {}, './accountResources': {},
+  './accountTraining': { ensureAccountRestDays: async () => 0 }, './accountResources': {},
 }
 vm.runInNewContext(ts.transpileModule(readFileSync('src/data/useWorkspace.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, require: key => mocks[key] })
 const { useWorkspace, useWorkspaceSnapshot, WorkspaceContext } = module.exports

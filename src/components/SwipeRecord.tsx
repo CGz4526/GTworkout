@@ -4,8 +4,8 @@ import { Trash2 } from 'lucide-react'
 import { historySwipeOffset, snapHistorySwipe } from '../lib/historySwipe'
 
 /**
- * History Swipe Row 效果（B 类自实现）：右滑再次训练、左滑删除；只露出操作，
- * 不因滑到底直接执行；纵向滚动优先；菜单提供同等入口。
+ * 历史卡片左右滑：右滑露出左侧「再次训练」，左滑露出右侧「删除」；
+ * 纵向滚动优先，松手吸附，不因滑到底直接误删。
  */
 export default function SwipeRecord({ label, onContinue, onDelete, children }: {
   label: string
@@ -26,6 +26,7 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
     start.current = { x: event.clientX, y: event.clientY, offset: offset.current }
     dragging.current = false
   }
+
   const move = (event: React.PointerEvent) => {
     const origin = start.current
     if (!origin) return
@@ -39,6 +40,7 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
     if ((next < 0 && !onDelete) || (next > 0 && !onContinue)) next = 0
     setOffset(next)
   }
+
   const up = () => {
     if (dragging.current) {
       suppressClick.current = true
@@ -47,43 +49,76 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
     start.current = null
     dragging.current = false
   }
+
   const click = () => {
     if (offset.current !== 0) setOffset(0)
   }
 
-  return <div className="swipe-record">
-    {onContinue && <div className="swipe-action swipe-action-continue" hidden={offsetLeft <= 0} aria-hidden={offsetLeft <= 0}>
-      <button type="button" tabIndex={offsetLeft > 0 ? 0 : -1} onClick={event => { event.stopPropagation(); onContinue() }} aria-label="再次训练">
-        <Play size={20} /><span>再次训练</span>
-      </button>
-    </div>}
-    {onDelete && <div className="swipe-action swipe-action-delete" hidden={offsetLeft >= 0} aria-hidden={offsetLeft >= 0}>
-      <button type="button" tabIndex={offsetLeft < 0 ? 0 : -1} onClick={event => { event.stopPropagation(); onDelete() }} aria-label="删除记录">
-        <Trash2 size={20} /><span>删除</span>
-      </button>
-    </div>}
-    <div
-      className="swipe-record-surface"
-      role="group"
-      aria-label={label}
-      tabIndex={0}
-      style={{ transform: `translateX(${offsetLeft}px)`, touchAction: 'pan-y' }}
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={() => { start.current = null; dragging.current = false; setOffset(0) }}
-      onClick={click}
-      onClickCapture={event => {
-        if (!suppressClick.current) return
-        event.preventDefault()
-        event.stopPropagation()
-        suppressClick.current = false
-      }}
-      onKeyDown={event => {
-        if (event.key === 'ArrowLeft' && onDelete) { event.preventDefault(); setOffset(-80) }
-        else if (event.key === 'ArrowRight' && onContinue) { event.preventDefault(); setOffset(80) }
-        else if (event.key === 'Escape') setOffset(0)
-      }}
-    >{children}</div>
-  </div>
+  return (
+    <div className="relative overflow-hidden rounded-2xl">
+      {onContinue && (
+        <div
+          className="absolute left-0 inset-y-0 w-20 flex items-center justify-center bg-teal-600 text-white"
+          hidden={offsetLeft <= 0}
+          aria-hidden={offsetLeft <= 0}
+        >
+          <button
+            type="button"
+            tabIndex={offsetLeft > 0 ? 0 : -1}
+            onClick={event => { event.stopPropagation(); setOffset(0); onContinue() }}
+            aria-label="再次训练"
+            className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-medium"
+          >
+            <Play size={16} />
+            <span>再次训练</span>
+          </button>
+        </div>
+      )}
+
+      {onDelete && (
+        <div
+          className="absolute right-0 inset-y-0 w-20 flex items-center justify-center bg-red-500 text-white"
+          hidden={offsetLeft >= 0}
+          aria-hidden={offsetLeft >= 0}
+        >
+          <button
+            type="button"
+            tabIndex={offsetLeft < 0 ? 0 : -1}
+            onClick={event => { event.stopPropagation(); setOffset(0); onDelete() }}
+            aria-label="删除记录"
+            className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] font-medium"
+          >
+            <Trash2 size={16} />
+            <span>删除</span>
+          </button>
+        </div>
+      )}
+
+      <div
+        className="relative z-10 transition-transform duration-150 ease-out"
+        role="group"
+        aria-label={label}
+        tabIndex={0}
+        style={{ transform: `translateX(${offsetLeft}px)`, touchAction: 'pan-y' }}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={() => { start.current = null; dragging.current = false; setOffset(0) }}
+        onClick={click}
+        onClickCapture={event => {
+          if (!suppressClick.current) return
+          event.preventDefault()
+          event.stopPropagation()
+          suppressClick.current = false
+        }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' && onDelete) { event.preventDefault(); setOffset(-80) }
+          else if (event.key === 'ArrowRight' && onContinue) { event.preventDefault(); setOffset(80) }
+          else if (event.key === 'Escape') setOffset(0)
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
 }

@@ -4,10 +4,9 @@ import { useNavigate } from 'react-router-dom'
 import { useWorkspace } from '../data/useWorkspace'
 import { addAccountExercise } from '../data/accountTraining'
 import { startTraining } from '../data/startTraining'
+import { ChevronLeft } from 'lucide-react'
 import { Trash2 } from 'lucide-react'
 import { DEFAULT_REPS, DEFAULT_SETS, type TemplateItem } from '../types'
-import PageHead from '../components/PageHead'
-import ThumbDock from '../components/ThumbDock'
 import ExercisePicker from '../components/ExercisePicker'
 import { type CountField, stepItemCount } from '../lib/template'
 import { bodyPartMeta } from '../lib/bodyParts'
@@ -82,10 +81,26 @@ export default function PreWorkout() {
   }
 
   return (
-    <div className="cockpit-page pre-workout-page">
-      <PageHead title="自由训练" subtitle="本次动作" onBack={() => navigate(-1)} />
+    <div className="px-4 pt-5 space-y-4 pb-8">
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <button type="button" onClick={() => navigate(-1)} className="ui-icon-button" aria-label="返回"><ChevronLeft size={18} /></button>
+          <div>
+            <h1 className="text-xl font-semibold text-primary">自由训练</h1>
+            <p className="text-xs text-muted">先选本次动作再开练</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={starting || items.length === 0}
+          onClick={() => void startWorkout()}
+          className="star-cta h-9 px-4 rounded-full text-xs"
+        >
+          {starting ? '启动中…' : '开始训练'}
+        </button>
+      </header>
 
-      <div className="pre-workout-content">
+      <div className="space-y-3">
         {items.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-secondary text-sm">今天想练什么？从下方添加动作开始。</p>
@@ -138,7 +153,11 @@ export default function PreWorkout() {
 
       <MotionLayer open={selectingExercise} kind="picker" native={false}>{selectingExercise && <ExercisePicker exercises={allExercises} selectedIds={items.map(item=>item.exerciseId)} title="选择训练动作" onSelect={item=>addExercise(item.id)} onCreate={addCustomExercise} onClose={()=>setSelectingExercise(false)}/>}</MotionLayer>
 
-      <ThumbDock label={starting ? '启动中…' : '开始训练'} onClick={() => void startWorkout()} disabled={starting || items.length === 0} loading={starting} />
+      {items.length > 0 && (
+        <button type="button" disabled={starting} onClick={() => void startWorkout()} className="star-cta w-full h-12 rounded-xl text-sm">
+          {starting ? '启动中…' : `开始训练 (${items.length} 个动作)`}
+        </button>
+      )}
     </div>
   )
 }

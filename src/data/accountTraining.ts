@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Exercise, ExerciseRecord, WorkoutSession, WorkoutTemplate } from '../types'
 import type { LiveSession, LiveView } from '../api/workouts'
-import { localDateKeyOf } from '../lib/date'
+import { localDateKeyOf, toLocalDateKey, localNoonOf } from '../lib/date'
 import { clampRestSeconds } from '../lib/rest'
 import type { WeightOrigins } from '../lib/workoutEntry'
 
@@ -271,6 +271,67 @@ export interface WorkoutStorage {
   exercises: { get(id: string): Promise<Exercise | undefined>; toArray(): Promise<Exercise[]>; add(ex: Exercise): Promise<unknown> }
   templates: { get(id: string): Promise<WorkoutTemplate | undefined> }
 }
+
+/**
+ * 账号模式自动补休息日：从第一条记录到昨天，所有没有记录的日期都补一条 REST。
+ *
+ * 与本地模式的 `ensureAutoRestDay`（只补昨天）不同，账号模式需要补全所有缺失日期，
+ * 因为趋势 bitmap、历史列表、月历等视图都需要完整的日期序列才能正确渲染休息标记。
+ * 但今天还没过完，不提前给今天加休息日——等明天打开 App 时再补。
+ *
+ * 幂等：已有记录的日期跳过；补完后下次调用发现都有记录了，不会再补。
+ * 日期存本地正午（见 lib/date），不会因为时区滑到前一天。
+ */
+export async function ensureAccountRestDays(account: string): Promise<number> {
+  const database = accountDatabase(account)
+  const device = await deviceId(database)
+  const rows = await database.sessions.toArray()
+  const activeRows = rows.filter(row => !row.cancelled && !row.archived)
+
+  // 找第一条已完成记录的日期作为起点
+  const firstFinished = activeRows
+    .filter(row => row.session.finished && localDateKeyOf(row.session.date))
+    .sort((a, b) => localDateKeyOf(a.session.date).localeCompare(localDateKeyOf(b.session.date)))[0]
+  if (!firstFinished) return 0
+
+  const startKey = localDateKeyOf(firstFinished.session.date)
+  const today = new Date()
+  // 只补到昨天：今天还没过完，不应该提前给今天加休息日。
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const endKey = toLocalDateKey(yesterday)
+  if (!startKey || !endKey || startKey > endKey) return 0
+
+  // 收集已有记录的日期集合
+  const existingDates = new Set(activeRows.map(row => localDateKeyOf(row.session.date)).filter(Boolean))
+
+  // 遍历从 startKey 到 endKey 的每一天，补缺失的
+  let added = 0
+  const current = new Date(localNoonOf(startKey))
+  const end = new Date(localNoonOf(endKey))
+  while (current <= end) {
+    const key = toLocalDateKey(current)
+    if (key && !existingDates.has(key)) {
+      const id = `rest-${key}`
+      const session: WorkoutSession = {
+        id, templateName: '休息日', date: localNoonOf(key).toISOString(),
+        duration: 0, exercises: [], finished: true, aerobic: false, trainingType: 'REST',
+      }
+      const row: AccountSession = {
+        id, session, version: 0, revision: 1, state: 'PENDING', editorDeviceId: device,
+        localDate: key, offset: -new Date(session.date).getTimezoneOffset(), type: 'REST',
+      }
+      await database.transaction('rw', database.sessions, database.outbox, async () => {
+        await database.sessions.add(row)
+        await queue(database, row)
+      })
+      added++
+    }
+    current.setDate(current.getDate() + 1)
+  }
+  return added
+}
+
 const storages = new Map<string, WorkoutStorage>()
 export function accountStorage(account: string): WorkoutStorage {
   let storage = storages.get(account)

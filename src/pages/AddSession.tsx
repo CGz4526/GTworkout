@@ -7,9 +7,8 @@ import { db } from '../db'
 import { type ExerciseRecord } from '../types'
 import { isTooShortToRecord } from '../lib/session'
 import { AEROBIC_TYPES } from '../lib/aerobic'
-import PageHead from '../components/PageHead'
-import Segmented from '../components/Segmented'
-import ThumbDock from '../components/ThumbDock'
+import { recordsFromTemplate } from '../lib/templateWorkout'
+import { useWorkspace } from '../data/useWorkspace'
 import ExercisePicker from '../components/ExercisePicker'
 import { X } from '../components/AppIcon'
 import type { WorkoutStorage } from '../data/accountTraining'
@@ -25,6 +24,8 @@ type SessionMode = 'strength' | 'aerobic'
 
 export default function AddSession({ storage = db, homePath = '/history', accountMode = false }: { storage?: WorkoutStorage; homePath?: string; accountMode?: boolean }) {
   const navigate = useNavigate()
+  const workspace = useWorkspace()
+  const templates = workspace.templates.filter(t => !t.id.startsWith('quick-preset-'))
   const allExercises = useLiveQuery(() => storage.exercises.toArray(), [storage]) ?? []
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -53,6 +54,17 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
   }
 
 
+  const applyTemplate = (templateId: string) => {
+    const tpl = templates.find(t => t.id === templateId)
+    if (!tpl) return
+    setName(tpl.name)
+    const built = recordsFromTemplate(tpl.items, allExercises).map(ex => ({
+      ...ex,
+      sets: ex.sets.map(s => ({ ...s, completed: true })),
+    }))
+    setExercises(built)
+  }
+
   const addExercise = (exerciseId: string, exerciseName: string) => {
     setExercises([...exercises, {
       exerciseId,
@@ -70,9 +82,11 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
   }
 
   const addSet = (exIdx: number) => {
-    setExercises(exercises.map((ex, i) =>
-      i === exIdx ? { ...ex, sets: [...ex.sets, { weight: undefined, reps: 12, completed: true }] } : ex
-    ))
+    setExercises(exercises.map((ex, i) => {
+      if (i !== exIdx) return ex
+      const prev = ex.sets[ex.sets.length - 1]
+      return { ...ex, sets: [...ex.sets, { weight: prev?.weight, reps: prev?.reps ?? 12, completed: true }] }
+    }))
   }
 
   const removeSet = (exIdx: number, setIdx: number) => {
@@ -135,13 +149,56 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
   }
 
   return (
-    <div className="cockpit-page add-session-page">
-      <PageHead title="补录训练" subtitle={accountMode ? '保存后自动同步' : '只记录，不改历史'} action={<button type="button" className="page-head-action" onClick={() => navigate(homePath)}>取消</button>} />
-      {saveError && <p role="alert" className="state-line is-error">{saveError}</p>}
+    <div className="px-4 pt-5 space-y-4 pb-8">
+      <header className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold text-primary">补录训练</h1>
+          <p className="text-xs text-muted">{accountMode ? '保存后自动同步' : '只记录，不改历史'}</p>
+        </div>
+        <button type="button" className="ui-secondary min-h-9 px-3.5 text-xs" onClick={() => navigate(homePath)}>取消</button>
+      </header>
+      {saveError && <p role="alert" className="ui-notice text-red-400 text-xs">{saveError}</p>}
 
-      <div className="add-session-content">
+      <div className="space-y-4">
         {/* 力量 / 有氧 */}
-        <Segmented label="补录训练类型" value={mode} onChange={value => switchMode(value as SessionMode)} items={[{ value: 'strength', label: '力量训练' }, { value: 'aerobic', label: '有氧训练' }]} />
+        <div className="grid grid-cols-2 rounded-full bg-surface-1 border border-border p-1 text-xs">
+          {([
+            { value: 'strength', label: '力量训练' },
+            { value: 'aerobic', label: '有氧训练' },
+          ] as const).map(item => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => switchMode(item.value)}
+              className={`h-9 rounded-full transition ${mode === item.value ? 'bg-action text-on-action font-semibold' : 'text-muted'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* 力量模板快选 */}
+        {!isAerobic && templates.length > 0 && (
+          <div className="space-y-1.5">
+            <span className="text-xs text-muted block px-0.5">从模板填充（可选）</span>
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {templates.map(tpl => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full border text-xs transition ${
+                    name === tpl.name
+                      ? 'bg-accent-soft border-accent text-accent-light font-semibold'
+                      : 'bg-surface-1 border-border text-secondary hover:text-primary'
+                  }`}
+                >
+                  {tpl.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Basic info */}
         <div className="bg-surface-1 rounded-2xl p-4 border border-border shadow-card">
@@ -297,7 +354,14 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
 
       </div>
 
-      <ThumbDock label="保存记录" onClick={() => void handleSave()} disabled={saving || (!isAerobic && exercises.length === 0)} loading={saving} />
+      <button
+        type="button"
+        onClick={() => void handleSave()}
+        disabled={saving || (!isAerobic && exercises.length === 0)}
+        className="star-cta w-full h-12 rounded-xl text-sm"
+      >
+        {saving ? '保存中…' : '保存记录'}
+      </button>
 
       {/* Exercise selector */}
       <MotionLayer open={selectingExercise} kind="picker" native={false}>{selectingExercise && <ExercisePicker exercises={allExercises} title="选择补录动作" onSelect={item=>addExercise(item.id,item.name)} onCreate={addCustomExercise} onClose={()=>setSelectingExercise(false)}/>}</MotionLayer>

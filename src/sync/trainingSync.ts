@@ -57,6 +57,17 @@ export async function syncTraining(account: string): Promise<void> {
       if (user) invalidateCloudSession('ACCOUNT_CHANGED')
       return
     }
+    // 登录态恢复后，自动将 AUTH_REQUIRED 状态的本地记录重新置为 PENDING 以便立即补传
+    await database.transaction('rw', database.sessions, database.outbox, async () => {
+      for (const row of await database.sessions.toArray()) {
+        if (row.state === 'AUTH_REQUIRED') {
+          await database.sessions.update(row.id, { state: 'PENDING', error: undefined })
+          for (const intent of await database.outbox.where('resourceId').equals(row.id).toArray()) {
+            await database.outbox.update(intent.id, { nextAttemptAt: 0, leaseUntil: 0 })
+          }
+        }
+      }
+    })
     // Bound each foreground pass. New input remains durable for the next pass.
     for (let step = 0; step < 40 && isCloudSessionCurrent(ticket); step++) {
       const now = Date.now()

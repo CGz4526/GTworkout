@@ -1,19 +1,35 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import BottomNav from './BottomNav'
 import OngoingRest from './OngoingRest'
 
-/**
- * 应用外壳：页面内容 + 全局休息浮层 + 备案信息 + 底部四入口。
- * 训练页用 focus 隐藏底部 tab，把拇指区留给当前组；数据仍由各页面自己读取。
- */
+/** 应用外壳：全站聚光灯微交互 + 悬浮胶囊导航 + 全局休息条。 */
 export default function AppFrame({ children, focus = false, className = '' }: {
   children: ReactNode
   focus?: boolean
   className?: string
 }) {
-  return <div className={`app-frame${focus ? ' is-focus' : ''} ${className}`.trim()}>
-    {children}
-    {!focus && <BottomNav />}
-    <OngoingRest />
-  </div>
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const onMove = (e: PointerEvent) => {
+      const cards = root.querySelectorAll<HTMLElement>('.spotlight-card')
+      cards.forEach(card => {
+        const rect = card.getBoundingClientRect()
+        card.style.setProperty('--mx', `${e.clientX - rect.left}px`)
+        card.style.setProperty('--my', `${e.clientY - rect.top}px`)
+      })
+    }
+    root.addEventListener('pointermove', onMove, { passive: true })
+    return () => root.removeEventListener('pointermove', onMove)
+  }, [])
+
+  return (
+    <div ref={ref} className={`app-frame${focus ? ' is-focus' : ''} ${className}`.trim()}>
+      {children}
+      {!focus && <BottomNav />}
+      <OngoingRest />
+    </div>
+  )
 }

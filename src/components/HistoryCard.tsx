@@ -1,4 +1,6 @@
+import { MoreHorizontal } from 'lucide-react'
 import type { WorkoutSession } from '../types'
+import { countedSets, sessionVolume } from '../lib/set'
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 const dietLabel: Record<string, string> = { low: '低碳', mid: '中碳', high: '高碳', cheat: '放纵餐' }
@@ -6,11 +8,9 @@ const dietLabel: Record<string, string> = { low: '低碳', mid: '中碳', high: 
 function kindOf(session: WorkoutSession): 'strength' | 'aerobic' | 'rest' {
   if (session.trainingType === 'REST') return 'rest'
   if (session.trainingType === 'AEROBIC' || session.aerobic === true) return 'aerobic'
-  if (session.trainingType === 'STRENGTH') return 'strength'
   return 'strength'
 }
 
-/** 历史紧凑三行：标题+菜单 / 时长+起止 / 体重+饮食。部位、照片、容量留在详情。 */
 export default function HistoryCard({ session, weight, duration, onOpen, onMenu }: {
   session: WorkoutSession
   weight?: number
@@ -20,21 +20,76 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
 }) {
   const kind = kindOf(session)
   const start = session.startTime ?? new Date(session.date).getTime()
-  const range = kind === 'rest' ? '全天' : `${clock(start)}–${clock(start + (session.duration ?? 0) * 1000)}`
+  const range = kind === 'rest' ? '' : `${clock(start)}–${clock(start + (session.duration ?? 0) * 1000)}`
   const title = session.templateName?.trim() || (kind === 'rest' ? '休息日' : kind === 'aerobic' ? '有氧训练' : '自由训练')
   const diet = session.diet && dietLabel[session.diet]
-  return <article className={`history-card history-card-${kind}`}>
-    <div className="history-card-line history-card-title-row">
-      <button type="button" className="history-card-title" onClick={onOpen}>{title}</button>
-      <button type="button" className="history-card-menu" aria-label={`${title}更多操作`} aria-haspopup="dialog" onClick={event => { event.stopPropagation(); onMenu() }}>⋯</button>
-    </div>
-    <div className="history-card-line history-card-meta">
-      <span className="history-card-duration">{kind === 'rest' ? '休息日' : duration}</span>
-      <span className="history-card-range">{range}</span>
-    </div>
-    <div className="history-card-line history-card-extra">
-      <span>{weight === undefined ? '体重未记录' : `${weight} kg`}</span>
-      <span className="history-card-diet">{diet ? `饮食：${diet}` : '饮食未记录'}</span>
-    </div>
-  </article>
+
+  if (kind === 'rest') {
+    return (
+      <article className="anim-row rounded-xl border border-border bg-surface-1/40 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-muted">
+        <button type="button" className="flex-1 text-left flex items-center gap-2 min-w-0" onClick={onOpen}>
+          <span className="font-medium text-secondary">休息日</span>
+          {weight !== undefined && <span>· {weight} kg</span>}
+          {diet && <span>· {diet}</span>}
+        </button>
+        <button
+          type="button"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary shrink-0"
+          aria-label="休息日更多操作"
+          aria-haspopup="dialog"
+          onClick={event => { event.stopPropagation(); onMenu() }}
+        >
+          <MoreHorizontal size={15} />
+        </button>
+      </article>
+    )
+  }
+
+  const completedSets = countedSets(session.exercises)
+  const volume = sessionVolume(session.exercises)
+  const summary = kind === 'aerobic'
+    ? (session.distance != null ? `${session.distance.toFixed(1)} km` : '有氧训练')
+    : `${session.exercises.length} 动作 · ${completedSets} 组${volume > 0 ? ` · ${Math.round(volume).toLocaleString()} kg` : ''}`
+
+  return (
+    <article className="anim-row spotlight-card px-3.5 py-2.5 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span
+            className={`px-2 py-0.5 rounded-md text-xs font-medium shrink-0 ${
+              kind === 'strength'
+                ? 'bg-accent-soft text-accent-light'
+                : 'bg-surface-2 text-primary'
+            }`}
+          >
+            {kind === 'strength' ? '力量' : '有氧'}
+          </span>
+          <button type="button" className="font-semibold text-sm text-primary truncate text-left" onClick={onOpen}>
+            {title}
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-xs text-muted tabular-nums">{duration} · {range}</span>
+          <button
+            type="button"
+            className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary"
+            aria-label={`${title}更多操作`}
+            aria-haspopup="dialog"
+            onClick={event => { event.stopPropagation(); onMenu() }}
+          >
+            <MoreHorizontal size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 text-xs text-secondary tabular-nums">
+        <span className="truncate">{summary}</span>
+        <span className="text-muted shrink-0">
+          {weight !== undefined ? `${weight} kg` : ''}
+          {weight !== undefined && diet ? ' · ' : ''}
+          {diet ?? ''}
+        </span>
+      </div>
+    </article>
+  )
 }

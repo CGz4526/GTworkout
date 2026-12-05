@@ -46,7 +46,7 @@ function AccountActive({ account, sessionId }: { account: string; sessionId: str
   if (!row || !device) return <div className="p-4 text-sm text-secondary">正在读取本机账号缓存；若此记录来自其他设备，请先刷新账号历史。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
   if (row.cancelled || row.state === 'CONFLICT' || (!row.session.finished && row.editorDeviceId !== device)) return <div className="p-4 text-sm text-secondary">此训练已取消、存在冲突或正在其他设备编辑；请返回查看详情，草稿仍保留。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
   if (!editorAccess && !row.session.finished) return <div className="p-4 text-sm text-secondary">正在确认编辑权，或此训练已在另一标签页打开。请关闭另一编辑页后重新进入，草稿保持原样。<Link className="block text-accent-light" to="/account-training">返回账号训练</Link></div>
-  return <><AccountSyncBanner account={account} sessionId={sessionId} /><ActiveWorkout storage={accountStorage(account)} homePath="/" accountMode /></>
+  return <ActiveWorkout storage={accountStorage(account)} homePath="/" accountMode />
 }
 export default function AccountTraining() {
   return <AccountTrainingGate>{account => <Dashboard key={account} account={account} />}</AccountTrainingGate>

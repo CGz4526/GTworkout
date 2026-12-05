@@ -13,7 +13,7 @@ export default function ExercisePicker({ exercises, title = '添加动作', init
   onCreate?(name: string, part: string): Promise<void>
 }) {
   const parts = exerciseParts(exercises)
-  const [part,setPart] = useState(() => initialPart && parts.includes(initialPart) ? initialPart : parts.find(value => exercises.some(item=>item.bodyPart===value)) ?? parts[0] ?? '')
+  const [part,setPart] = useState(() => initialPart === '' ? '' : initialPart && parts.includes(initialPart) ? initialPart : parts.find(value => exercises.some(item=>item.bodyPart===value)) ?? parts[0] ?? '')
   const [query,setQuery] = useState(''), [busy,setBusy] = useState(false), [error,setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null), running = useRef(false)
   // 与动作库同一套排序：历史用得多先出现，训练中选动作不用再翻。

@@ -1,7 +1,9 @@
 #requires -Version 7.4
 param(
     [ValidatePattern('^training-v1-[0-9]{8}-[a-f0-9]{8}$')]
-    [string]$ReleaseId = ('training-v1-' + (Get-Date -Format yyyyMMdd) + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [string]$ReleaseId = ('training-v1-' + (Get-Date -Format yyyyMMdd) + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)),
+    [ValidatePattern('^v[0-9]+\.[0-9]+(?:\.[0-9]+)?$')]
+    [string]$AppVersion = 'v1.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -28,7 +30,7 @@ $dbSource = 'postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4da
 
 & docker build --file (Join-Path $PSScriptRoot 'docker/server.Dockerfile') --tag $serverImage $root
 RequireNative 'Server image build'
-& docker build --file (Join-Path $PSScriptRoot 'docker/web.Dockerfile') --tag $webImage $root
+& docker build --build-arg "APP_VERSION=$AppVersion" --file (Join-Path $PSScriptRoot 'docker/web.Dockerfile') --tag $webImage $root
 RequireNative 'Web image build'
 & docker image inspect $dbSource --format '{{.Id}}' | Out-Null
 RequireNative 'Reviewed local PostgreSQL source lookup'

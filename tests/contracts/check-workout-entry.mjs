@@ -8,7 +8,19 @@ const code = ts.transpileModule(readFileSync(new URL('../../src/lib/workoutEntry
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 vm.runInNewContext(code, { module, exports: module.exports })
-const { editSetWeight, appendWorkoutSet, removeWorkoutSet, keyboardWeightPreferred, changeWorkoutWeight, previousWorkoutSet, toggleWorkoutSetType } = module.exports
+const { editSetWeight, appendWorkoutSet, removeWorkoutSet, keyboardWeightPreferred, changeWorkoutWeight, previousWorkoutSet, toggleWorkoutSetType, moveItem, workoutSetNumber, hasProtectedTrailingSets } = module.exports
+const ordered = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+assert.deepEqual(Array.from(moveItem(ordered, 1, 0), item => item.id), ['b', 'a', 'c'])
+assert.deepEqual(Array.from(moveItem(ordered, 1, 2), item => item.id), ['a', 'c', 'b'])
+assert.equal(moveItem(ordered, 0, -1), ordered)
+assert.deepEqual(Array.from(ordered, item => item.id), ['a', 'b', 'c'])
+console.log('PASS: one-step reorder preserves item identity and boundary state')
+const mixedGroups = [{warmup:true,reps:10},{reps:10},{warmup:true,reps:8},{reps:8}]
+assert.deepEqual([0,1,2,3].map(i=>workoutSetNumber(mixedGroups,i)), [1,1,2,2])
+assert.equal(hasProtectedTrailingSets([{reps:12,completed:false},{reps:12,completed:false}],1,12), false, 'unchanged planned reps do not block batch reduction')
+assert.equal(hasProtectedTrailingSets([{reps:12,completed:false},{reps:8,completed:false}],1,12), true, 'changed reps protect a trailing set')
+assert.equal(hasProtectedTrailingSets([{reps:12,completed:false},{reps:12,weight:20,completed:false}],1,12), true, 'entered weight protects a trailing set')
+console.log('PASS: working and warmup numbering plus planned-rep-aware bulk removal')
 const make = sets => ({ id: 'exercise-stable', exerciseId: 'barbell', exerciseName: '杠铃卧推', sets })
 const source = make([
   { id: 'warm', warmup: true, reps: 10, completed: false },

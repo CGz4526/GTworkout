@@ -1,6 +1,6 @@
 import { cloudSessionTicket, invalidateCloudSession, isCloudSessionCurrent } from './cloudSession'
 
-export interface CloudUser { id: string; username: string }
+export interface CloudUser { id: string; username: string; displayName?: string | null; avatar?: string | null }
 export interface BackupMetadata {
   id: string; createdAt: string; sizeBytes: number; sha256: string; formatVersion: number
   timezone: string; exerciseCount: number; templateCount: number; sessionCount: number; weightCount: number
@@ -119,6 +119,18 @@ export async function logout(): Promise<void> {
   const account = typeof localStorage === 'undefined' ? null : localStorage.getItem('workout-account-training-id')
   if (account) { try { await (await import('./restPush')).disableRestPush(account) } catch { /* Server session invalidation also fences pending delivery. */ } }
   await write('/auth/logout'); invalidateCloudSession('SIGNED_OUT') }
+export async function updateProfile(displayName: string, avatar: string): Promise<CloudUser> {
+  const csrf = await readCloudJson<{ token: string; headerName: string }>(await call('/auth/csrf'))
+  if (csrf.headerName !== 'X-CSRF-TOKEN' || typeof csrf.token !== 'string') throw new Error('云服务响应格式不正确')
+  return readCloudJson<CloudUser>(await call('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ displayName, avatar }),
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf.token },
+  }))
+}
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await write('/auth/password', JSON.stringify({ currentPassword, newPassword }), 'application/json')
+}
 export async function listBackups(cursor?: string): Promise<BackupPage> {
   return readCloudJson<BackupPage>(await call(`/backups${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`))
 }

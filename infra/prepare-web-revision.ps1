@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][ValidatePattern('^training-v1-[0-9]{8}-[a-f0-9]{8}$')][string]$ReleaseId)
+param([Parameter(Mandatory)][ValidatePattern('^training-v1-[0-9]{8}-[a-f0-9]{8}$')][string]$ReleaseId, [ValidatePattern('^v[0-9]+\.[0-9]+(?:\.[0-9]+)?$')][string]$AppVersion = 'v1.0')
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
 $root=Split-Path $PSScriptRoot -Parent
@@ -18,7 +18,7 @@ foreach($file in Get-ChildItem -LiteralPath $baseline.payload -Recurse -File){
   [IO.File]::Copy($file.FullName,$destination,$false)
 }
 $webImage="workout-web:$ReleaseId"
-& docker build --file (Join-Path $PSScriptRoot 'docker/web.Dockerfile') --tag $webImage $root
+& docker build --build-arg "APP_VERSION=$AppVersion" --file (Join-Path $PSScriptRoot 'docker/web.Dockerfile') --tag $webImage $root
 if($LASTEXITCODE -ne 0){throw 'Web revision build failed'}
 $images=[ordered]@{}
 foreach($property in $baseManifest.imageIds.PSObject.Properties){if($property.Name -notlike 'workout-web:*'){$images[$property.Name]=$property.Value}}

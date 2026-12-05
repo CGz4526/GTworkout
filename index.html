@@ -8,23 +8,21 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="健身记录" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#120f17" />
+    <meta name="theme-color" content="#f4f6f9" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>健身记录</title>
     <script>
       ;(function () {
-        var t = localStorage.getItem('theme')
-        // 2026-11-01 重构：默认深色（用户手动切过就尊重选择）
-        var dark = t ? t === 'dark' : true
+        var t = localStorage.getItem('theme-v2')
+        var dark = t ? t === 'dark' : false
         if (dark) {
           document.documentElement.classList.add('dark')
+        } else {
+          document.documentElement.classList.remove('dark')
         }
-        // theme-color 必须跟着主题走：写死一个值的话，浏览器状态栏/工具栏的底色
-        // 总会和当前页面差一档。取值与 --color-surface-0 保持一致。
-        // 内联在这里是为了在首次绘制前就定好，避免闪一下再变色。
         var meta = document.querySelector('meta[name="theme-color"]')
-        if (meta) meta.setAttribute('content', dark ? '#120f17' : '#faf7fc')
+        if (meta) meta.setAttribute('content', dark ? '#131822' : '#f4f6f9')
       })()
       // 深链回退：这段只在由 GitHub Pages 的 404.html 跳转过来（URL 形如 /?/history）时
       // 才有作用。当前部署目标是 Cloudflare Pages（走 SPA 回退），仓库里**没有**

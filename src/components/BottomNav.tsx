@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { BarChart3, History, Home, UserRound } from './AppIcon'
+import ActiveMiniBar from './ActiveMiniBar'
 
 const navItems = [
   { path: '/', icon: Home, label: '今日' },
@@ -8,7 +9,6 @@ const navItems = [
   { path: '/settings', icon: UserRound, label: '我的' },
 ]
 
-// 次级页归属：模板/自由训练从今日进入，补录/详情从历史进入，动作库与云端在“我的”。
 const groupOf = (path: string) => {
   if (path.startsWith('/template/') || path === '/templates' || path === '/pre-workout') return '/'
   if (path.startsWith('/session-detail/') || path === '/add-session') return '/history'
@@ -20,19 +20,31 @@ export default function BottomNav() {
   const location = useLocation()
   const navigate = useNavigate()
   const group = groupOf(location.pathname)
-  return <nav aria-label="主导航" className="app-nav">
-    {navItems.map(({ path, icon: Icon, label }) => {
-      const active = group === path
-      return <button
-        key={path}
-        type="button"
-        onClick={() => navigate(path, { replace: true })}
-        aria-current={active ? 'page' : undefined}
-        className={`nav-item${active ? ' is-active' : ''}`}
-      >
-        <span className="nav-icon"><Icon size={22} /></span>
-        <span className="nav-label">{label}</span>
-      </button>
-    })}
-  </nav>
+
+  return (
+    <div className="pill-nav-dock">
+      <ActiveMiniBar />
+      <nav aria-label="主导航" className="glass-dock rounded-full p-1 grid grid-cols-4 h-13 items-center">
+        {navItems.map(({ path, icon: Icon, label }) => {
+          const active = group === path
+          return (
+            <button
+              key={path}
+              type="button"
+              onClick={() => navigate(path, { replace: true })}
+              aria-current={active ? 'page' : undefined}
+              className={`h-10.5 rounded-full flex items-center justify-center gap-1.5 text-xs transition ${
+                active
+                  ? 'bg-action text-on-action font-semibold shadow-sm'
+                  : 'text-muted hover:text-primary'
+              }`}
+            >
+              <Icon size={16} />
+              <span>{label}</span>
+            </button>
+          )
+        })}
+      </nav>
+    </div>
+  )
 }

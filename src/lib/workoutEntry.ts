@@ -6,6 +6,22 @@ export function keyboardWeightPreferred(name: string): boolean {
 }
 
 export type WeightOrigins = Record<string, 'auto' | 'manual' | 'blank'>
+export function workoutSetNumber(sets: readonly SetRecord[], index: number): number {
+  const current = sets[index]
+  if (!current) return index + 1
+  return sets.slice(0, index + 1).filter(set => Boolean(set.warmup) === Boolean(current.warmup)).length
+}
+
+export function hasProtectedTrailingSets(sets: readonly SetRecord[], target: number, plannedReps: number): boolean {
+  return sets.slice(Math.max(0, target)).some(set => set.completed || set.warmup || set.weight != null || set.rpe != null || (set.reps != null && set.reps !== plannedReps))
+}
+export function moveItem<T>(items: T[], index: number, target: number): T[] {
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length || target === index) return items
+  const next = [...items]
+  const [item] = next.splice(index, 1)
+  next.splice(target, 0, item)
+  return next
+}
 export function changeWorkoutWeight(exercise: ExerciseRecord, index: number, value: number | undefined, origins: WeightOrigins = {}): { exercise: ExerciseRecord; origins: WeightOrigins } {
   if (!exercise.sets[index]) return { exercise, origins }
   const next = { ...origins }

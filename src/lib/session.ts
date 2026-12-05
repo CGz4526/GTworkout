@@ -6,6 +6,12 @@ import { clampRpe } from './set'
 // 少于 1 分钟的训练视为误触或试手，不写入记录。
 export const MIN_SESSION_SECONDS = 60
 
+// 单次训练最长兜底时长（3 小时），避免忘记结束导致无限计时或触发云端 7 天上限校验失败。
+export const MAX_WORKOUT_SECONDS = 3 * 60 * 60
+
+export const clampWorkoutDuration = (seconds: number): number =>
+  Number.isFinite(seconds) && seconds > 0 ? Math.min(Math.floor(seconds), MAX_WORKOUT_SECONDS) : 0
+
 /**
  * 是否短到不该留记录。
  *

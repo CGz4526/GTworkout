@@ -6,14 +6,12 @@ import { BODY_PARTS, type WorkoutSession } from '../types'
 import { useWorkspace } from '../data/useWorkspace'
 import { localDateKeyOf, localNoonOf, toLocalDateKey } from '../lib/date'
 import { sessionVolume } from '../lib/set'
-import { calendarDayStatus, calendarMarks, calendarStatusLabel, CALENDAR_MARK_CLASS, sessionMarkerKind } from '../lib/calendarDays'
+import { calendarDayStatus, calendarStatusLabel, sessionMarkerKind } from '../lib/calendarDays'
 import { trainingFrequency, type FrequencyWeek } from '../lib/trainingFrequency'
 import { buildTrend, trendDayLabels, type TrendRange } from '../lib/trendBitmap'
-import PageHead from '../components/PageHead'
-import MetricLead from '../components/MetricLead'
-import Segmented from '../components/Segmented'
 import BitmapGrid from '../components/BitmapGrid'
-import ThumbDock from '../components/ThumbDock'
+import AchievementWall from '../components/AchievementWall'
+import MuscleRecoveryCard from '../components/MuscleRecoveryCard'
 import WeightSheet from '../components/WeightSheet'
 
 type Bucket = { label: string; start: number; end: number }
@@ -107,7 +105,6 @@ export default function Stats() {
 
   const calLabel = `${calMonth.year}年${calMonth.month + 1}月`
 
-  // 体重按真实日期落点：横轴用时间戳，间隔按天算，不是每个点等距。
   const weightData = useMemo(() => {
     const byDay = new Map<string, { ts: number; weight: number }>()
     for (const session of filteredSessions) {
@@ -125,13 +122,13 @@ export default function Stats() {
     return [...byDay.values()].sort((a, b) => a.ts - b.ts)
   }, [filteredSessions, dayWeights, cutoffDate])
 
-  // 只有一天时 domain 会塌成一个点，给半天留白；刻度沿用这条时间轴等距。
   const weightDomain = useMemo<[number, number] | undefined>(() => {
     if (!weightData.length) return undefined
     const first = weightData[0].ts, last = weightData[weightData.length - 1].ts
     const pad = Math.max(6 * 3600 * 1000, (last - first) * 0.03)
     return [first - pad, last + pad]
   }, [weightData])
+
   const weightTicks = useMemo(() => {
     if (weightData.length < 2) return weightData.map(point => point.ts)
     const first = weightData[0].ts, last = weightData[weightData.length - 1].ts
@@ -155,7 +152,7 @@ export default function Stats() {
     }
     return Object.entries(counts)
       .filter(([, count]) => count > 0)
-      .map(([name, count]) => ({ name, count, fill: 'var(--color-accent-light)' }))
+      .map(([name, count]) => ({ name, count, fill: 'var(--color-accent)' }))
       .sort((a, b) => b.count - a.count)
   }, [strengthSessions, allExercises])
 
@@ -185,7 +182,6 @@ export default function Stats() {
 
   const trend = useMemo(() => buildTrend(sessions, timeRange, new Date(), periodOffset), [sessions, timeRange, periodOffset])
   const allDays = trend.sections.flatMap(section => section.days)
-  // 翻到历史周期时默认落在该周期最近一个有记录的日子，而不是空白的 1 号。
   const latestRecorded = [...allDays].reverse().find(day => day.strength || day.aerobic || day.rest)
   const selected = allDays.find(day => day.key === selectedDay) ?? allDays.find(day => day.key === today) ?? latestRecorded ?? allDays[allDays.length - 1]
   if (!selected) return null
@@ -197,7 +193,8 @@ export default function Stats() {
   const lastDayKey = allDays[allDays.length - 1].key
   const maxSelectable = lastDayKey < today ? lastDayKey : today
 
-  const frequencyChartData = frequency.weeks.map(week => ({ ...week,
+  const frequencyChartData = frequency.weeks.map(week => ({
+    ...week,
     restLabel: week.restDays && week.total === 0 ? week.restDays : undefined,
     strengthLabel: !week.aerobicOnly && !week.both ? week.total : undefined,
     aerobicLabel: !week.both ? week.total : undefined,
@@ -220,119 +217,248 @@ export default function Stats() {
     return { year: date.getFullYear(), month: date.getMonth() }
   })
 
-  return <div className="cockpit-page trends-page">
-    <PageHead title="趋势" subtitle="训练规律" />
-    {workspace.loading && <p role="status" className="state-line">正在读取记录…</p>}
-    {workspace.message && <p role="status" className="state-line">{workspace.message}</p>}
-    {!workspace.user ? <section className="trend-empty">
-      <p>登录后查看训练规律</p>
-      <Link className="ui-primary" to="/settings">登录账号</Link>
-    </section> : <>
-      <Segmented
-        label="趋势范围"
-        value={timeRange}
-        onChange={value => { setTimeRange(value as TrendRange); setPeriodOffset(0) }}
-        items={[{ value: '1w', label: '1周' }, { value: '1m', label: '1月' }, { value: '3m', label: '3月' }]}
-      />
-
-      <MetricLead value={trend.trainingDays} unit="天" label={`${trend.period.label}训练天数`} sub={`力训 ${trend.strengthDays} 天 · 有氧 ${trend.aerobicDays} 天`} />
-
-      <section className="trend-map-card" aria-labelledby="trend-map-title">
-        <div className="section-head"><h2 id="trend-map-title">每天练了什么</h2><span>按训练日期去重</span></div>
-        <div className="trend-period-head">
-          <button type="button" aria-label="上一个周期" onClick={() => setPeriodOffset(value => value + 1)}><ChevronLeft size={16} /></button>
-          <button type="button" className="trend-period-label" aria-label={`当前显示${trend.period.label}`} title={trend.period.current ? '当前周期' : '回到当前周期'} onClick={() => setPeriodOffset(0)}>{trend.period.label}</button>
-          <button type="button" aria-label="下一个周期" disabled={periodOffset === 0} onClick={() => setPeriodOffset(value => Math.max(0, value - 1))}><ChevronRight size={16} /></button>
+  return (
+    <div className="px-4 pt-5 space-y-4 pb-6">
+      <header className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold text-primary">趋势</h1>
+          <p className="text-xs text-muted">训练规律与数据统计</p>
         </div>
-        <p className="trend-caption">横向是日期，纵向是力训 / 有氧。亮格只表示当天有这类记录；同一天可以同时亮力训和有氧，两行都不亮就是休息（或没有记录）。</p>
-        <BitmapGrid data={trend} selectedKey={selected.key} onSelect={setSelectedDay} />
-        <div className="trend-legend" aria-label="图例">
-          <span><i className="is-strength" />力训</span>
-          <span><i className="is-aerobic" />有氧</span>
-          <span><i className="is-empty" />未记录</span>
-          <span><i className="is-future" />未来</span>
-        </div>
-        <div className="trend-daybar">
-          <button type="button" aria-label="前一天" disabled={selectedIndex <= 0 || allDays[selectedIndex - 1]?.future} onClick={() => moveDay(-1)}><ChevronLeft size={18} /></button>
-          <input aria-label="选择日期" type="date" value={selected.key} min={allDays[0].key} max={maxSelectable} onChange={event => { if (event.target.value) setSelectedDay(event.target.value) }} />
-          <button type="button" aria-label="后一天" disabled={selectedIndex >= allDays.length - 1 || allDays[selectedIndex + 1]?.future} onClick={() => moveDay(1)}><ChevronRight size={18} /></button>
-        </div>
-        <p className="trend-day-summary">{selectedDayLabel} · {selectedLabels.join(' / ')}{selectedSessions.length ? ` · ${selectedSessions.length} 条记录` : ''}</p>
-        <button type="button" className="trend-day-link" onClick={() => navigate(`/history?from=${selected.key}&to=${selected.key}`)}>查看当天记录 →</button>
-      </section>
-
-      <details className="trend-card trend-calendar" open>
-        <summary>训练日历 · 四态</summary>
-        <div className="trend-calendar-head">
-          <button type="button" aria-label="上个月" onClick={() => setCal(-1)}><ChevronLeft size={16} /></button>
-          <button type="button" title="回到本月" onClick={() => { const now = new Date(); setCalMonth({ year: now.getFullYear(), month: now.getMonth() }) }}>{calLabel}</button>
-          <button type="button" aria-label="下个月" onClick={() => setCal(1)}><ChevronRight size={16} /></button>
-        </div>
-        <div className="trend-calendar-grid">
-          {WEEKDAYS.map(day => <span key={day} className="trend-calendar-weekday">{day}</span>)}
-          {monthCells.map((cell, index) => {
-            if (!cell.day) return <span key={index} />
-            const key = toLocalDateKey(new Date(calMonth.year, calMonth.month, cell.day))
-            const status = calendarDayStatus(key, cell, today)
-            return <button key={index} type="button" disabled={status === 'future'} className={`calendar-cell calendar-${status}${key === today ? ' calendar-today' : ''}`} aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${key === today ? '，今天' : ''}`} onClick={() => navigate(`/history?from=${key}&to=${key}`)}>
-              <span>{cell.day}</span>
-              {calendarMarks(status).map(mark => mark === 'rest'
-                ? <Coffee key={mark} size={12} className={CALENDAR_MARK_CLASS.rest} aria-hidden="true" />
-                : <span key={mark} className={CALENDAR_MARK_CLASS[mark]} aria-hidden="true">{mark === 'empty' ? '—' : null}</span>)}
+        <div className="flex rounded-full bg-surface-1 border border-border p-0.5 text-xs">
+          {([
+            { value: '1w', label: '1周' },
+            { value: '1m', label: '1月' },
+            { value: '3m', label: '3月' },
+          ] as const).map(item => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => { setTimeRange(item.value); setPeriodOffset(0) }}
+              className={`px-3 py-1 rounded-full transition ${
+                timeRange === item.value ? 'bg-action text-on-action font-semibold' : 'text-muted'
+              }`}
+            >
+              {item.label}
             </button>
-          })}
+          ))}
         </div>
-        <p className="trend-calendar-note">力量 {monthStrength} 天 · 有氧 {monthAerobic} 天 · 共 {monthDays} 天</p>
-        <div className="calendar-legend"><span><i className="calendar-legend-aerobic" aria-hidden="true" /> 左上角：有氧</span><span><i className="calendar-legend-strength" aria-hidden="true" /> 右下角：同日力训</span><span><Coffee size={14} aria-hidden="true" /> 灰底：休息</span><span>圆点：今天</span><span>—：未记录</span><span>空心：未来</span></div>
-      </details>
+      </header>
 
-      <section className="trend-card" aria-labelledby="frequency-title">
-        <div className="section-head"><div><h2 id="frequency-title">最近六个自然周</h2><p>训练节奏</p></div><span className="trend-tag">本周</span></div>
-        <div className="frequency-summary"><div><span>本周已练</span><p><strong>{frequency.current.total}</strong><small>天</small></p><span>力训 {frequency.current.strengthDays} 天 · 有氧 {frequency.current.aerobicDays} 天</span></div><div><span>周均</span><p><strong>{frequency.average?.toFixed(1) ?? '—'}</strong><small>天 / 周</small></p></div></div>
-        <div className="frequency-legend"><span><i className="bg-[var(--color-frequency-rest)]" />休息</span><span><i className="bg-[var(--color-frequency-aerobic)]" />仅有氧</span><span><i className="bg-[var(--color-frequency-strength)]" />仅力训</span><span><i className="bg-[var(--color-frequency-mixed)]" />力训 + 有氧</span></div>
-        {frequency.weeks.some(week => week.total) ? <div className="trend-chart-box" aria-label="最近六周训练天数堆叠柱状图">
-          <ResponsiveContainer width="100%" height={220}><BarChart data={frequencyChartData} margin={{ top: 20, right: 4, left: -30, bottom: 0 }} barCategoryGap="35%">
-            <CartesianGrid vertical={false} stroke="var(--color-border)" />
-            <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} interval={0} />
-            <YAxis interval={0} domain={[0, 7]} ticks={[0, 1, 2, 3, 4, 5, 6, 7]} tick={tickStyle} axisLine={false} tickLine={false} unit="天" />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--color-surface-2)' }} formatter={(value, name) => [`${value} 天`, name]} labelFormatter={(_, payload) => { const week = payload?.[0]?.payload as FrequencyWeek | undefined; return week ? `${week.from} 至 ${week.to}${week.current ? '（截至今天）' : ''}` : '' }} />
-            <Bar dataKey="restDays" name="休息" stackId="days" fill="var(--color-frequency-rest)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="restLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-            <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="var(--color-frequency-aerobic)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="aerobicLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-            <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-frequency-strength)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="strengthLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-            <Bar dataKey="both" name="力量 + 有氧" stackId="days" fill="var(--color-frequency-mixed)" stroke="var(--color-surface-1)" strokeWidth={2} maxBarSize={32} isAnimationActive={false}><LabelList dataKey="bothLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
-          </BarChart></ResponsiveContainer>
-        </div> : <p className="trend-empty-line">暂无训练记录。先从今日开始一次训练。</p>}
-        <details className="trend-subdetails"><summary>每周明细</summary><table><caption className="sr-only">最近六周训练明细</caption><thead><tr><th>周</th><th>力量</th><th>有氧</th><th>休息</th><th>训练</th></tr></thead><tbody>{frequency.weeks.map(week => <tr key={week.from}><td>{week.label}{week.current ? '（本周）' : ''}</td><td>{week.strengthDays} 天</td><td>{week.aerobicDays} 天</td><td>{week.restDays} 天</td><td>{week.total} 天</td></tr>)}</tbody></table></details>
-      </section>
+      {workspace.loading && <p role="status" className="text-xs text-muted">正在读取记录…</p>}
 
-      <section className="trend-card" id="weight" aria-labelledby="weight-title">
-        <div className="section-head"><div><h2 id="weight-title">体重</h2><p>每日记录，不是训练评分</p></div><span className="trend-tag">{weightData.length} 条</span></div>
-        {weightData.length ? <>
-          <div className="trend-chart-box"><ResponsiveContainer width="100%" height={210}><LineChart data={weightData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--color-border)" />
-            <XAxis dataKey="ts" type="number" domain={weightDomain} ticks={weightTicks} tickFormatter={weightDateLabel} tick={tickStyle} tickLine={false} axisLine={false} />
-            <YAxis domain={['dataMin - 1', 'dataMax + 1']} tick={tickStyle} width={40} axisLine={false} tickLine={false} />
-            <Tooltip contentStyle={tooltipStyle} labelFormatter={(ts) => weightDateLabel(Number(ts))} formatter={(value) => [`${value} kg`, '体重']} />
-            <Line type="monotone" dataKey="weight" stroke="var(--color-accent-light)" strokeWidth={2} dot={{ r: 2 }} activeDot={{ r: 4 }} isAnimationActive={false} />
-          </LineChart></ResponsiveContainer></div>
-          <div className="weight-summary"><span>首次 {firstWeight?.weight} kg</span><span>最近 {lastWeight?.weight} kg</span>{firstWeight && lastWeight && <span className={lastWeight.weight - firstWeight.weight >= 0 ? 'is-up' : 'is-down'}>变化 {lastWeight.weight - firstWeight.weight >= 0 ? '+' : ''}{(lastWeight.weight - firstWeight.weight).toFixed(1)} kg</span>}</div>
-        </> : <p className="trend-empty-line">这个范围还没有体重记录。</p>}
-        <p className="trend-caption">体重曲线沿用既有滚动范围口径；主图按自然周/自然月计数。</p>
-        <WeightSheet showRow={false} requestOpen={weightOpen} />
-      </section>
+      {!workspace.user ? (
+        <section className="spotlight-card p-8 text-center space-y-3">
+          <p className="text-sm text-secondary">登录后查看训练规律</p>
+          <Link className="ui-primary text-xs" to="/settings">登录账号</Link>
+        </section>
+      ) : (
+        <>
+          {/* 2x2 Bento KPIs */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="spotlight-card p-3.5">
+              <div className="text-xs text-muted">{trend.period.label}训练天数</div>
+              <div className="text-2xl font-semibold tabular-nums mt-1 text-primary">
+                {trend.trainingDays} <span className="text-xs font-normal text-muted">天</span>
+              </div>
+              <div className="text-xs text-secondary mt-0.5">力训 {trend.strengthDays} · 有氧 {trend.aerobicDays}</div>
+            </div>
+            <div className="spotlight-card p-3.5">
+              <div className="text-xs text-muted">区间力量容量</div>
+              <div className="text-2xl font-semibold tabular-nums mt-1 text-accent-light">
+                {volumeData.total >= 1000 ? `${(volumeData.total / 1000).toFixed(1)}t` : `${Math.round(volumeData.total)}kg`}
+              </div>
+              <div className="text-xs text-secondary mt-0.5">{strengthSessions.length} 次力量 · {aerobicStats.total} 次有氧</div>
+            </div>
+          </div>
 
-      <details className="trend-card trend-more" open>
-        <summary>更多分析</summary>
-        <section><h3>训练容量</h3><p className="trend-caption">总容量 {Math.round(volumeData.total).toLocaleString()} kg · 仅已完成正式组</p>{volumeData.total > 0 ? <div className="trend-chart-box"><ResponsiveContainer width="100%" height={190}><BarChart data={volumeData.data}><CartesianGrid vertical={false} stroke="var(--color-border)" /><XAxis dataKey="day" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis tick={tickStyle} width={42} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} formatter={(value) => [`${Math.round(Number(value)).toLocaleString()} kg`, '容量']} /><Bar dataKey="volume" name="容量" fill="var(--color-accent-light)" isAnimationActive={false} radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer></div> : <p className="trend-empty-line">该范围没有力量容量。</p>}</section>
-        <section><h3>部位分布</h3>{bodyPartData.length ? <div className="trend-chart-box"><ResponsiveContainer width="100%" height={200}><BarChart data={bodyPartData}><XAxis dataKey="name" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tick={tickStyle} width={30} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="count" name="次数" isAnimationActive={false} radius={[4, 4, 0, 0]}>{bodyPartData.map(item => <Cell key={item.name} fill={item.fill} />)}</Bar></BarChart></ResponsiveContainer></div> : <p className="trend-empty-line">该范围没有力量动作记录。</p>}</section>
-        <section><h3>有氧汇总</h3><p className="trend-caption">{aerobicStats.total} 次 · {Math.round(aerobicStats.totalDuration / 60)} 分钟 · {aerobicStats.totalDistance.toFixed(1)} km</p><div className="trend-pills">{Object.entries(aerobicStats.byType).map(([name, count]) => <span key={name}>{name} {count} 次</span>)}</div></section>
-      </details>
-    </>}
+          {/* 3D Achievement Badges */}
+          <AchievementWall sessions={sessions} />
 
-    <ThumbDock
-      label={workspace.user ? '记录体重' : '登录后记录'}
-      onClick={() => { if (!workspace.user) navigate('/settings'); else setWeightOpen(value => value + 1) }}
-      disabled={workspace.loading}
-    />
-  </div>
+          {/* 72h Muscle Recovery */}
+          <MuscleRecoveryCard sessions={sessions} exercises={allExercises} />
+
+          {/* Heatmap Bitmap */}
+          <section className="spotlight-card p-4 space-y-3" aria-labelledby="trend-map-title">
+            <div className="flex items-center justify-between">
+              <h2 id="trend-map-title" className="text-sm font-semibold text-primary">力量与有氧打卡</h2>
+              <div className="flex items-center gap-2 text-xs">
+                <button type="button" aria-label="上一个周期" className="p-1 text-muted hover:text-primary" onClick={() => setPeriodOffset(v => v + 1)}><ChevronLeft size={15} /></button>
+                <button type="button" className="text-secondary font-medium" onClick={() => setPeriodOffset(0)}>{trend.period.label}</button>
+                <button type="button" aria-label="下一个周期" className="p-1 text-muted hover:text-primary disabled:opacity-30" disabled={periodOffset === 0} onClick={() => setPeriodOffset(v => Math.max(0, v - 1))}><ChevronRight size={15} /></button>
+              </div>
+            </div>
+            <BitmapGrid data={trend} selectedKey={selected.key} onSelect={setSelectedDay} />
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-border text-xs">
+              <div className="flex items-center gap-1.5">
+                <button type="button" aria-label="前一天" disabled={selectedIndex <= 0 || allDays[selectedIndex - 1]?.future} onClick={() => moveDay(-1)} className="p-1 text-muted"><ChevronLeft size={14} /></button>
+                <input aria-label="选择日期" type="date" value={selected.key} min={allDays[0].key} max={maxSelectable} onChange={e => { if (e.target.value) setSelectedDay(e.target.value) }} className="bg-transparent text-xs text-primary outline-none" />
+                <button type="button" aria-label="后一天" disabled={selectedIndex >= allDays.length - 1 || allDays[selectedIndex + 1]?.future} onClick={() => moveDay(1)} className="p-1 text-muted"><ChevronRight size={14} /></button>
+              </div>
+              <button type="button" className="text-accent-light font-medium shrink-0" onClick={() => navigate(`/history?from=${selected.key}&to=${selected.key}`)}>
+                {selectedDayLabel} · {selectedLabels.join('/')} ›
+              </button>
+            </div>
+            {selectedSessions.length > 0 && (
+              <p className="text-xs text-muted">当日共 {selectedSessions.length} 条记录</p>
+            )}
+          </section>
+
+          {/* Interactive Calendar */}
+          <details className="spotlight-card p-4 space-y-3" open>
+            <summary className="text-sm font-semibold text-primary cursor-pointer flex items-center justify-between">
+              <span>训练月历</span>
+              <span className="text-xs font-normal text-muted">力训 {monthStrength} 天 · 有氧 {monthAerobic} 天 · 共 {monthDays} 天</span>
+            </summary>
+            <div className="flex items-center justify-between pt-2">
+              <button type="button" aria-label="上个月" className="ui-icon-button w-8 h-8" onClick={() => setCal(-1)}><ChevronLeft size={15} /></button>
+              <button type="button" className="text-sm font-semibold text-primary" onClick={() => { const now = new Date(); setCalMonth({ year: now.getFullYear(), month: now.getMonth() }) }}>{calLabel}</button>
+              <button type="button" aria-label="下个月" className="ui-icon-button w-8 h-8" onClick={() => setCal(1)}><ChevronRight size={15} /></button>
+            </div>
+            <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+              {WEEKDAYS.map(day => <span key={day} className="text-muted py-1">{day}</span>)}
+              {monthCells.map((cell, index) => {
+                if (!cell.day) return <span key={index} />
+                const key = toLocalDateKey(new Date(calMonth.year, calMonth.month, cell.day))
+                const status = calendarDayStatus(key, cell, today)
+                const isToday = key === today
+                const cellStyle =
+                  status === 'strength'
+                    ? 'bg-teal-500/18 border-teal-500/45 text-teal-700 dark:text-teal-300 font-semibold'
+                    : status === 'aerobic'
+                      ? 'bg-sky-500/18 border-sky-500/45 text-sky-700 dark:text-sky-300 font-semibold'
+                      : status === 'mixed'
+                        ? 'bg-cyan-500/22 border-cyan-500/50 text-cyan-800 dark:text-cyan-200 font-semibold'
+                        : status === 'rest'
+                          ? 'bg-surface-2/90 border-border text-muted'
+                          : 'bg-transparent border-transparent text-secondary hover:bg-surface-2/50'
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    disabled={status === 'future'}
+                    aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${isToday ? '，今天' : ''}`}
+                    onClick={() => navigate(`/history?from=${key}&to=${key}`)}
+                    className={`relative h-9 rounded-lg flex flex-col items-center justify-center text-xs border transition ${cellStyle} ${
+                      isToday ? 'ring-1.5 ring-primary' : ''
+                    } ${status === 'future' ? 'opacity-25' : ''}`}
+                  >
+                    <span>{cell.day}</span>
+                    {status === 'rest' && <Coffee size={9} className="opacity-70" />}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted pt-1">
+              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-teal-500/25 border border-teal-500/50 inline-block" /> 力量</span>
+              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-sky-500/25 border border-sky-500/50 inline-block" /> 有氧</span>
+              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-cyan-500/30 border border-cyan-500/55 inline-block" /> 双练</span>
+              <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded bg-surface-2 border border-border inline-block" /> 休息</span>
+            </div>
+          </details>
+
+          {/* Weight Trend */}
+          <section className="spotlight-card p-4 space-y-3" id="weight" aria-labelledby="weight-title">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 id="weight-title" className="text-sm font-semibold text-primary">体重变化</h2>
+                <p className="text-xs text-muted">{weightData.length} 条记录</p>
+              </div>
+              <button type="button" className="ui-secondary min-h-8 px-3 text-xs" onClick={() => setWeightOpen(v => v + 1)}>
+                记录体重
+              </button>
+            </div>
+            {weightData.length ? (
+              <>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={weightData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="var(--color-border)" />
+                      <XAxis dataKey="ts" type="number" domain={weightDomain} ticks={weightTicks} tickFormatter={weightDateLabel} tick={tickStyle} tickLine={false} axisLine={false} />
+                      <YAxis domain={['dataMin - 1', 'dataMax + 1']} tick={tickStyle} width={38} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={tooltipStyle} labelFormatter={ts => weightDateLabel(Number(ts))} formatter={value => [`${value} kg`, '体重']} />
+                      <Line type="monotone" dataKey="weight" stroke="var(--color-accent)" strokeWidth={2} dot={{ r: 2 }} activeDot={{ r: 4 }} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="flex items-center justify-between text-xs text-secondary pt-1 border-t border-border">
+                  <span>首次 {firstWeight?.weight} kg</span>
+                  <span>最近 {lastWeight?.weight} kg</span>
+                  {firstWeight && lastWeight && (
+                    <span className="font-semibold text-accent-light">
+                      {lastWeight.weight - firstWeight.weight >= 0 ? '+' : ''}{(lastWeight.weight - firstWeight.weight).toFixed(1)} kg
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : <p className="text-xs text-muted">这个范围还没有体重记录。</p>}
+            <WeightSheet showRow={false} requestOpen={weightOpen} />
+          </section>
+
+          {/* 6-Week Frequency */}
+          <section className="spotlight-card p-4 space-y-3" aria-labelledby="frequency-title">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 id="frequency-title" className="text-sm font-semibold text-primary">最近六周频率</h2>
+                <p className="text-xs text-muted">本周 {frequency.current.total} 天 · 周均 {frequency.average?.toFixed(1) ?? '—'} 天</p>
+              </div>
+            </div>
+            {frequency.weeks.some(week => week.total) ? (
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={frequencyChartData} margin={{ top: 16, right: 4, left: -28, bottom: 0 }} barCategoryGap="35%">
+                    <CartesianGrid vertical={false} stroke="var(--color-border)" />
+                    <XAxis dataKey="label" tick={tickStyle} tickLine={false} axisLine={false} interval={0} />
+                    <YAxis interval={0} domain={[0, 7]} ticks={[0, 1, 2, 3, 4, 5, 6, 7]} tick={tickStyle} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--color-surface-2)' }} formatter={(value, name) => [`${value} 天`, name]} labelFormatter={(_, payload) => { const week = payload?.[0]?.payload as FrequencyWeek | undefined; return week ? `${week.from} 至 ${week.to}` : '' }} />
+                    <Bar dataKey="restDays" name="休息" stackId="days" fill="var(--color-frequency-rest)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="restLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+                    <Bar dataKey="aerobicOnly" name="仅有氧" stackId="days" fill="var(--color-frequency-aerobic)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="aerobicLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+                    <Bar dataKey="strengthOnly" name="仅力量" stackId="days" fill="var(--color-frequency-strength)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="strengthLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+                    <Bar dataKey="both" name="力量+有氧" stackId="days" fill="var(--color-frequency-mixed)" maxBarSize={28} isAnimationActive={false}><LabelList dataKey="bothLabel" position="top" fill="var(--color-secondary)" fontSize={11} /></Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className="text-xs text-muted">暂无训练记录。</p>}
+          </section>
+
+          {/* More Analytics: Volume + Body Parts + Aerobic */}
+          <details className="spotlight-card p-4 space-y-4">
+            <summary className="text-sm font-semibold text-primary cursor-pointer">更多分析（容量 · 部位 · 有氧）</summary>
+            <div className="space-y-4 pt-3 border-t border-border">
+              <div>
+                <h3 className="text-xs font-semibold text-secondary mb-2">训练容量 · 总计 {Math.round(volumeData.total).toLocaleString()} kg</h3>
+                {volumeData.total > 0 ? (
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={volumeData.data}><CartesianGrid vertical={false} stroke="var(--color-border)" /><XAxis dataKey="day" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis tick={tickStyle} width={40} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} formatter={v => [`${Math.round(Number(v)).toLocaleString()} kg`, '容量']} /><Bar dataKey="volume" name="容量" fill="var(--color-accent)" isAnimationActive={false} radius={[4, 4, 0, 0]} /></BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : <p className="text-xs text-muted">该范围没有力量容量。</p>}
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-secondary mb-2">部位分布</h3>
+                {bodyPartData.length ? (
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={bodyPartData}><XAxis dataKey="name" tick={tickStyle} tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tick={tickStyle} width={28} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="count" name="次数" isAnimationActive={false} radius={[4, 4, 0, 0]}>{bodyPartData.map(item => <Cell key={item.name} fill={item.fill} />)}</Bar></BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : <p className="text-xs text-muted">该范围没有力量动作记录。</p>}
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-secondary mb-1">有氧汇总</h3>
+                <p className="text-xs text-muted mb-2">{aerobicStats.total} 次 · {Math.round(aerobicStats.totalDuration / 60)} 分钟 · {aerobicStats.totalDistance.toFixed(1)} km</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(aerobicStats.byType).map(([name, count]) => (
+                    <span key={name} className="px-2.5 py-1 rounded-full bg-surface-2 text-xs text-secondary">{name} {count} 次</span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </details>
+        </>
+      )}
+    </div>
+  )
 }

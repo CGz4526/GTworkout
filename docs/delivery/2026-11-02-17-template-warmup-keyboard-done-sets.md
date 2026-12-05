@@ -1,6 +1,7 @@
 # 2026-11-02 模板热身组、键盘遮挡与已完成组常驻
 
-- 状态：**本机完成并通过验证，尚未生产发布**（发布需单独批准）。
+- 状态：**已发布到 gtworkout.top（Web only）**。
+- 版本：`training-v1-20261102-09216111`（上一版 `training-v1-20261102-068d65be`）。
 - 触发：用户三条反馈——① 训练模板预览看不到热身组相关；② 训练中改重量时所有动作都默认弹数字键盘，且键盘把输入行/横线挡住；③ 每个动作做完的组（重量×次数）希望能一直显示在动作下面，方便增删。
 
 ## 改动
@@ -37,6 +38,13 @@
   - 训练页：已完成 3 组（热 40kg×10、1 60kg×8、2 60kg×8），表头「已完成 3 组 · 最近 60kg × 8」，3 个删除按钮；
   - 键盘浮层：输入框为 `type=text`、`inputmode=decimal`、`pattern` 正确且已聚焦；把可见视口压到 390×420（模拟软键盘占掉一半）后，面板底边贴合 420，输入行 249–293、「完成」按钮 193–237 均在屏内（`inputVisible`/`doneVisible` 均为 true）；
   - 无控制台报错，390 宽度无横向溢出。
+
+## 发布
+
+- 本机：`prepare-web-revision.ps1` 构建新 web 镜像（沿用基线 server/db 镜像），`check-server-package.ps1` 30 项通过，`stage-server-release.ps1 -AllowExistingProduction` 仅暂存。首次执行时本机 Docker Desktop 引擎未运行（`com.docker.service` Stopped），启动已安装的 Docker Desktop 后重跑；未安装或修改任何软件与配置。
+- 服务器：`approved-web-update.sh` 先做数据库逻辑备份 `/opt/workout/backups/20261102T085836Z-ztebsXiI`，再 `up -d --no-deps web`；server/db 容器 ID 与镜像更新前后完全相同，web healthy 后写入新 active-release。
+- 线上 `index-D5LpnWNn.js` / `index-DwE1oGs3.css` 的 SHA-256 与本地 `dist` 一致；bundle 内含「已完成」与 `--app-viewport-height`；`/`、`/history`、`/stats`、`/templates`、`/exercises`、`/settings`、`/add-session` 均 200；`sw.js` 已预缓存新 JS。
+- 未迁移 schema、未重建 server/db、未调用真实模型、未清理旧版本或备份、未 Git commit/push。
 
 ## 未做 / 待确认
 

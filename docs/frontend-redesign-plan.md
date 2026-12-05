@@ -1,5 +1,7 @@
 # Workout前端重设计方案
 
+2026-11-21：[iPhone 全站重设计评审稿](ios-workout-redesign.md)。本轮按既有结构在会话 visualizations 目录保存 `training-log.html`，只用合成数据与内存交互，不接入正式页面，不自动清理。历史授权不作为本轮发布授权。
+
 2026-10-30新一轮视觉更新：见[视觉系统方案](visual-refresh-plan.md)。本轮先交互原型及审阅，未替换当前正式页面。
 
 日期：2026-10-17。状态：用户已明确授权实施，正式React核心页面首批已落地，详见[实施简报](delivery/2026-10-17-14-core-ui-implementation.md)。下方保留设计演进；原型不代表正式页面的当前状态。

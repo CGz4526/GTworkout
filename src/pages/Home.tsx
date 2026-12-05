@@ -1,32 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Flame } from 'lucide-react'
 import { useWorkspace } from '../data/useWorkspace'
 import { startTraining } from '../data/startTraining'
+import { accountStorage } from '../data/accountTraining'
 import { AEROBIC_TYPES } from '../lib/aerobic'
+import { MAX_WORKOUT_SECONDS } from '../lib/session'
+import { toLocalDateKey, localDateKeyOf } from '../lib/date'
+import { appVersion } from '../lib/appVersion'
 import { weekTraining } from '../lib/week'
-import { Dumbbell, Activity, Coffee, ChevronRight } from '../components/AppIcon'
-import PageHead from '../components/PageHead'
-import MetricLead from '../components/MetricLead'
-import WeekStrip from '../components/WeekStrip'
+import { effectiveWarmupSets } from '../lib/templateWorkout'
+import { templateBodyPart } from '../lib/templateBodyPart'
+import { muscleAssetOf } from '../lib/muscleAsset'
+import { computeAchievements } from '../lib/achievements'
+import { computeMuscleRecovery, normalizeMuscleGroup } from '../lib/muscleRecovery'
+import { Activity, Coffee, Dumbbell, Plus } from '../components/AppIcon'
 import StatusMark, { type StatusState } from '../components/StatusMark'
-import ThumbDock from '../components/ThumbDock'
 import WeightSheet from '../components/WeightSheet'
 import SheetFrame from '../components/SheetFrame'
 
 const formatDuration = (seconds: number) => {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)
-  if (hours > 0) return `${hours} 小时${minutes > 0 ? ` ${minutes} 分` : ''}`
-  return `${minutes} 分钟`
+  if (hours > 0) return `${hours}小时${minutes > 0 ? ` ${minutes}分` : ''}`
+  return `${minutes}分钟`
 }
 
 const formatClock = (seconds: number) => {
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const rest = seconds % 60
-  return hours > 0
-    ? `${hours}:${minutes.toString().padStart(2, '0')}:${rest.toString().padStart(2, '0')}`
-    : `${minutes}:${rest.toString().padStart(2, '0')}`
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0
+    ? `${h}:${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
+    : `${m}:${sec.toString().padStart(2, '0')}`
 }
 
 export default function Home() {
@@ -36,12 +43,23 @@ export default function Home() {
   const active = workspace.sessions.find(session => !session.finished)
   const activeId = active?.id
   const week = weekTraining(workspace.sessions)
+  const achievements = useMemo(() => computeAchievements(workspace.sessions), [workspace.sessions])
+  const recovery = useMemo(() => computeMuscleRecovery(workspace.sessions, workspace.exercises), [workspace.sessions, workspace.exercises])
+  const weeklyGoal = 4
+  const ringRatio = Math.min(1, week.trainedDays / weeklyGoal)
+  const ringCircumference = 2 * Math.PI * 22
+  const ringOffset = ringCircumference * (1 - ringRatio)
+
+  const todayKey = toLocalDateKey(new Date())
+  const todayWeight = workspace.weights.find(w => w.date === todayKey)
+
   const [choosing, setChoosing] = useState(false)
   const [aerobicPick, setAerobicPick] = useState<string | null>(null)
-  const [moreOpen, setMoreOpen] = useState(false)
+  const [weightOpen, setWeightOpen] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const starting = useRef(false)
+  const autoFinishingIdRef = useRef<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -49,6 +67,18 @@ export default function Home() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [activeId])
+
+  useEffect(() => {
+    if (!workspace.account || !active?.id || !active.startTime) return
+    if (Date.now() - active.startTime < MAX_WORKOUT_SECONDS * 1000) return
+    if (autoFinishingIdRef.current === active.id) return
+    autoFinishingIdRef.current = active.id
+    void accountStorage(workspace.account).sessions.update(active.id, {
+      duration: MAX_WORKOUT_SECONDS,
+      finished: true,
+      restEndTime: undefined,
+    }).catch(() => {})
+  }, [workspace.account, active?.id, active?.startTime, now])
 
   const activeDone = active?.exercises.reduce((sum, exercise) => sum + exercise.sets.filter(set => set.completed).length, 0) ?? 0
   const activeTotal = active?.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0) ?? 0
@@ -92,12 +122,14 @@ export default function Home() {
       setBusy(false)
     }
   }
+
   const resume = async () => {
     const existing = workspace.sessions.find(session => !session.finished)
     if (!existing) return false
     navigate(`/session/${existing.id}`)
     return true
   }
+
   const openStart = () => {
     if (workspace.loading || busy) return
     if (!workspace.account) {
@@ -107,11 +139,20 @@ export default function Home() {
     setError('')
     setChoosing(true)
   }
+
   const startOther = (name: string, rest = false) => run(async () => {
     setAerobicPick(null)
     if (await resume()) {
       setChoosing(false)
       return
+    }
+    if (rest) {
+      const existingToday = workspace.sessions.find(s => localDateKeyOf(s.date) === todayKey)
+      if (existingToday) {
+        setChoosing(false)
+        navigate(`/session-detail/${existingToday.id}`)
+        return
+      }
     }
     const account = workspace.account
     if (!account) {
@@ -122,11 +163,12 @@ export default function Home() {
     setChoosing(false)
     navigate(rest ? `/session-detail/${id}` : `/session/${id}`)
   })
-  // 有氧常常是练完再记：直接带着项目名进补录页，时长/距离当场填，不足 1 分钟也能存。
+
   const recordAerobic = (name: string) => {
     setAerobicPick(null)
     navigate(`/add-session?aerobic=1&name=${encodeURIComponent(name)}`)
   }
+
   const startFree = () => run(async () => {
     if (await resume()) {
       setChoosing(false)
@@ -137,150 +179,300 @@ export default function Home() {
   })
 
   const today = new Date()
-  const dateLabel = `${today.getMonth() + 1}月${today.getDate()}日 周${'日一二三四五六'[today.getDay()]}`
-  const primaryLabel = active ? '继续训练' : workspace.loading ? '读取中…' : workspace.account ? '开始训练' : '登录后开始'
-  const weekSub = workspace.loading
-    ? '正在读取本周记录'
-    : week.count > 0
-      ? `${week.count} 次 · ${formatDuration(week.duration)}`
-      : '本周还没有训练'
+  const dateLabel = `${today.getMonth() + 1}月${today.getDate()}日 · 周${'日一二三四五六'[today.getDay()]}`
 
-  return <div className="cockpit-page">
-    <PageHead
-      title="今日"
-      subtitle={dateLabel}
-      status={<StatusMark state={syncState} label={syncLabel} />}
-    />
-    {workspace.message && <p className="state-line" role="status">{workspace.message}</p>}
-
-    <section className="today-hero" aria-label="本周训练">
-      <MetricLead value={week.trainedDays} unit="天" label="本周训练" sub={weekSub} loading={workspace.loading} />
-      <WeekStrip days={week.days} />
-    </section>
-
-    <section className="today-live" aria-label="进行中训练">
-      {active
-        ? <button type="button" className="live-row" onClick={() => navigate(`/session/${active.id}`)}>
-          <span className="live-kicker">进行中</span>
-          <strong>{active.templateName?.trim() || '自由训练'}</strong>
-          <span className="live-meta">
-            {formatClock(elapsed)} · {activeDone}/{activeTotal} 组
-            <ChevronRight size={14} aria-hidden="true" />
+  return (
+    <div className="px-4 pt-5 space-y-5">
+      {/* Top Header */}
+      <header className="flex items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight text-primary">今日</h1>
+            <Link to="/settings" aria-label={syncLabel}>
+              <StatusMark state={syncState} label={syncLabel} />
+            </Link>
+          </div>
+          <div className="flex items-center gap-2 mt-0.5">
+            <p className="text-xs text-muted">{dateLabel}</p>
+            <span className="text-[10px] text-muted/70 font-mono">{appVersion}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (!workspace.account) navigate('/settings')
+            else setWeightOpen(n => n + 1)
+          }}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-surface-1 border border-border text-xs transition hover:border-accent/40"
+        >
+          <span className="text-muted">体重</span>
+          <span className="font-semibold text-primary tabular-nums">
+            {todayWeight ? `${todayWeight.weight} kg` : '未记'}
           </span>
         </button>
-        : <div className="live-empty">
-          <span>今天还没有开始训练</span>
-          <Link to="/pre-workout">自由训练 →</Link>
-        </div>}
-    </section>
+      </header>
 
-    <WeightSheet />
+      {workspace.message && /冲突/.test(workspace.message) && (
+        <p className="ui-notice text-xs" role="status">{workspace.message}</p>
+      )}
 
-    <section className="today-section" aria-label="我的模板">
-      <div className="section-head">
-        <h2>我的模板</h2>
-        <Link to="/templates">全部模板</Link>
-      </div>
-      <div className="template-rail">
-        {personal.map(template => <button
-          key={template.id}
-          type="button"
-          className="template-card"
-          onClick={() => navigate(`/template/${template.id}`)}
-        >
-          <strong>{template.name}</strong>
-          <span>{template.items.length} 个动作 · {template.items.reduce((sum, item) => sum + (item.defaultSets || 0), 0)} 组</span>
-          <span className="template-card-open">预览 →</span>
-        </button>)}
-        {workspace.loading && <div className="template-card is-empty">读取模板…</div>}
-        {!workspace.loading && !personal.length && <Link className="template-card is-empty" to="/templates">
-          <span>还没有模板</span>
-          <strong>建立第一份计划 →</strong>
-        </Link>}
-      </div>
-    </section>
-
-    <section className="today-section" aria-label="有氧训练">
-      <div className="section-head">
-        <h2>有氧</h2>
-        <span className="section-hint">练完再记也可以</span>
-      </div>
-      <div className="aerobic-rail">
-        {AEROBIC_TYPES.map(name => <button
-          key={name}
-          type="button"
-          className="aerobic-card"
-          onClick={() => setAerobicPick(name)}
-        >
-          <span className="aerobic-card-icon"><Activity size={18} aria-hidden="true" /></span>
-          <strong>{name}</strong>
-          <small>记录 / 计时</small>
-        </button>)}
-      </div>
-    </section>
-
-    {error && !choosing && !aerobicPick && <p role="alert" className="state-line is-error">{error}</p>}
-
-    <ThumbDock
-      label={primaryLabel}
-      onClick={active ? () => navigate(`/session/${active.id}`) : openStart}
-      disabled={workspace.loading && !active}
-      loading={busy}
-      ariaLabel={active ? `继续训练 ${active.templateName?.trim() || '自由训练'}` : primaryLabel}
-      secondary={<button type="button" className="thumb-secondary" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>更多</button>}
-    />
-
-    <SheetFrame
-      open={choosing}
-      title="开始训练"
-      onClose={() => { if (!busy) setChoosing(false) }}
-      footer={<button type="button" className="ui-primary w-full" data-motion-autofocus disabled={busy} onClick={() => void startFree()}>
-        <Dumbbell size={18} />{busy ? '处理中…' : '自由力量训练'}
-      </button>}
-    >
-      <p className="text-sm text-secondary">选择一种开始方式。自由力量训练会先进入动作准备页。</p>
-      <div>
-        <p className="mb-2 text-xs font-semibold text-secondary">有氧训练</p>
-        <div className="grid grid-cols-2 gap-2">
-          {AEROBIC_TYPES.map(name => <button key={name} type="button" className="ui-secondary" disabled={busy} onClick={() => void startOther(name)}>
-            <Activity size={16} />{name}
-          </button>)}
+      {/* Hero Command Card */}
+      <section className="spotlight-card p-4 space-y-3.5" aria-label="快速开练">
+        <div className="flex items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-accent font-semibold tracking-wider">
+                {active ? 'TRAINING IN PROGRESS' : 'READY TO TRAIN'}
+              </span>
+              {achievements.currentStreakWeeks > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400 text-[11px] font-semibold tabular-nums">
+                  <Flame size={11} className="fill-current" />
+                  连续 {achievements.currentStreakWeeks} 周
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-secondary tabular-nums">
+              {workspace.loading
+                ? '读取中…'
+                : week.trainedDays > 0
+                  ? `本周已练 ${week.trainedDays}/${weeklyGoal} 天 · 共 ${formatDuration(week.duration)}`
+                  : `本周目标 ${weeklyGoal} 天 · 今天开始第一练`}
+            </p>
+          </div>
+          <Link to="/stats" aria-label="查看本周进度与徽章" className="relative w-13 h-13 shrink-0 flex items-center justify-center">
+            <svg className="w-13 h-13 -rotate-90" viewBox="0 0 52 52">
+              <circle cx="26" cy="26" r="22" fill="none" stroke="var(--color-surface-2)" strokeWidth="5" />
+              <circle
+                cx="26"
+                cy="26"
+                r="22"
+                fill="none"
+                stroke="var(--color-accent)"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                className="transition-all duration-500"
+              />
+            </svg>
+            <span className="absolute text-xs font-bold text-primary tabular-nums">
+              {week.trainedDays}<small className="text-[10px] font-normal text-muted">/{weeklyGoal}</small>
+            </span>
+          </Link>
         </div>
-      </div>
-      <button type="button" className="flex min-h-12 items-center gap-2 text-sm text-secondary" disabled={busy} onClick={() => void startOther('休息日', true)}>
-        <Coffee size={16} />记录休息日
-      </button>
-      {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-    </SheetFrame>
 
-    <SheetFrame
-      open={!!aerobicPick}
-      title={aerobicPick ? `${aerobicPick} · 有氧` : '有氧'}
-      onClose={() => { if (!busy) setAerobicPick(null) }}
-      footer={aerobicPick ? <div className="sheet-actions">
-        <button type="button" className="ui-secondary" disabled={busy} onClick={() => void startOther(aerobicPick)}>现在开始计时</button>
-        <button type="button" className="ui-primary" data-motion-autofocus disabled={busy} onClick={() => recordAerobic(aerobicPick)}>记录这次有氧</button>
-      </div> : undefined}
-    >
-      <p className="text-sm text-secondary">做完再记也行：填时长和距离即可，不足 1 分钟也会保存，之后还能在历史记录里修改。</p>
-    </SheetFrame>
+        {active ? (
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <strong className="text-lg font-semibold text-primary">{active.templateName?.trim() || '自由训练'}</strong>
+              <span className="text-sm font-semibold text-accent-light tabular-nums">{formatClock(elapsed)} · {activeDone}/{activeTotal} 组</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate(`/session/${active.id}`)}
+              className="star-cta w-full h-11 rounded-xl text-sm"
+            >
+              继续训练
+            </button>
+          </div>
+        ) : (
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              disabled={workspace.loading || busy}
+              onClick={openStart}
+              className="star-cta flex-1 h-11 rounded-xl text-sm"
+            >
+              {workspace.account ? '开始力量训练' : '登录后开始'}
+            </button>
+            <button
+              type="button"
+              disabled={workspace.loading || busy}
+              onClick={() => {
+                if (!workspace.account) navigate('/settings')
+                else void startFree()
+              }}
+              className="ui-secondary h-11 px-4 text-xs"
+            >
+              自由组合
+            </button>
+          </div>
+        )}
+      </section>
 
-    <SheetFrame open={moreOpen} title="更多入口" onClose={() => setMoreOpen(false)}>
-      <div className="more-links">
-        {([
-          ['自由训练', '/pre-workout'],
-          ['补录训练', '/add-session'],
-          ['动作库', '/exercises'],
-          ['管理模板', '/templates'],
-        ] as const).map(([label, path]) => <button
-          key={path}
-          type="button"
-          className="more-link"
-          onClick={() => { setMoreOpen(false); navigate(path) }}
-        >
-          <span>{label}</span><ChevronRight size={16} aria-hidden="true" />
-        </button>)}
-      </div>
-    </SheetFrame>
-  </div>
+      {/* Weekly Rhythm */}
+      <section className="spotlight-card p-3.5 space-y-2.5" aria-label="本周节奏">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-secondary font-medium">本周节奏</span>
+          <span className="text-primary font-medium tabular-nums">
+            {week.count > 0 ? `${week.count} 次 · ${formatDuration(week.duration)}` : '本周尚未开练'}
+          </span>
+        </div>
+        <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+          {week.days.map(day => {
+            const activeTone = day.trained
+              ? 'bg-accent-soft border-accent/40 text-accent-light font-semibold'
+              : day.today
+                ? 'bg-action text-on-action border-transparent font-semibold'
+                : 'bg-surface-0 border-transparent text-muted'
+            return (
+              <div key={day.key} className={`py-1.5 rounded-lg border ${activeTone}`}>
+                {day.label}
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Templates 2-col Bento */}
+      <section className="space-y-2.5" aria-label="我的模板">
+        <div className="flex items-center justify-between text-xs px-0.5">
+          <h2 className="text-sm font-semibold text-primary">我的模板</h2>
+          <Link to="/templates" className="text-secondary hover:text-primary">全部模板 ›</Link>
+        </div>
+
+        {workspace.loading ? (
+          <div className="spotlight-card p-4 text-xs text-muted">读取模板…</div>
+        ) : personal.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            {personal.map(template => {
+              const sets = template.items.reduce((sum, item) => sum + (item.defaultSets || 0), 0)
+              const warmups = template.items.reduce((sum, item) => sum + effectiveWarmupSets(item), 0)
+              const part = templateBodyPart(template, workspace.exercises)
+              const muscleImg = muscleAssetOf(part, template.name)
+              const groupKey = normalizeMuscleGroup(part, template.name)
+              const rec = groupKey ? recovery.byGroup[groupKey] : null
+              const recTone = !rec
+                ? ''
+                : rec.status === 'ready'
+                  ? 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                  : rec.status === 'recovering'
+                    ? 'bg-amber-500/14 text-amber-700 dark:text-amber-300'
+                    : 'bg-rose-500/14 text-rose-600 dark:text-rose-400'
+              return (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={() => navigate(`/template/${template.id}`)}
+                  className="spotlight-card text-left p-3.5 space-y-2.5 active:scale-[0.98]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    {muscleImg ? (
+                      <div className="w-11 h-11 rounded-xl bg-white ring-1 ring-black/5 overflow-hidden shrink-0 flex items-center justify-center">
+                        <img src={muscleImg} alt={part ?? template.name} className="w-full h-full object-contain" loading="lazy" />
+                      </div>
+                    ) : (
+                      <div className="w-11 h-11 rounded-xl bg-accent-soft text-accent-light shrink-0 flex items-center justify-center">
+                        <Dumbbell size={18} />
+                      </div>
+                    )}
+                    {rec ? (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums shrink-0 ${recTone}`}>
+                        恢复 {rec.freshness}%
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[11px] text-secondary tabular-nums shrink-0">
+                        {template.items.length} 动作
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-sm text-primary truncate">{template.name}</div>
+                    <div className="text-xs text-secondary tabular-nums">
+                      {template.items.length} 动作 · {sets} 组{warmups > 0 ? ` · ${warmups} 热身` : ''}
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <Link to="/templates" className="spotlight-card block p-4 text-center space-y-1">
+            <span className="text-xs text-muted block">还没有训练模板</span>
+            <strong className="text-sm text-accent-light">建立第一份计划 →</strong>
+          </Link>
+        )}
+      </section>
+
+      {/* Aerobic & Quick Actions */}
+      <section className="space-y-2" aria-label="有氧与快捷记录">
+        <div className="flex items-center justify-between text-xs px-0.5">
+          <h2 className="text-sm font-semibold text-primary">有氧与快捷</h2>
+          <Link to="/add-session" className="text-secondary hover:text-primary inline-flex items-center gap-0.5">
+            <Plus size={13} /> 补录训练
+          </Link>
+        </div>
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          {AEROBIC_TYPES.map(name => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => setAerobicPick(name)}
+              className="shrink-0 px-3.5 py-2 rounded-full bg-surface-1 border border-border text-xs font-medium text-primary hover:border-accent/40 transition"
+            >
+              {name}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!workspace.account) navigate('/settings')
+              else void startOther('休息日', true)
+            }}
+            className="shrink-0 px-3.5 py-2 rounded-full bg-surface-1 border border-border text-xs text-muted hover:text-primary transition"
+          >
+            记今日休息
+          </button>
+        </div>
+      </section>
+
+      {error && !choosing && !aerobicPick && <p role="alert" className="ui-notice text-red-400 text-xs">{error}</p>}
+
+      <WeightSheet showRow={false} requestOpen={weightOpen} />
+
+      <SheetFrame
+        open={choosing}
+        title="开始训练"
+        onClose={() => { if (!busy) setChoosing(false) }}
+        footer={
+          <button type="button" className="ui-primary w-full" data-motion-autofocus disabled={busy} onClick={() => void startFree()}>
+            <Dumbbell size={16} />{busy ? '处理中…' : '自由力量训练'}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-secondary">可从上方「我的模板」直接预览开练，或选择自由组合 / 有氧：</p>
+          <div>
+            <p className="mb-2 text-xs font-semibold text-muted">有氧计时</p>
+            <div className="grid grid-cols-2 gap-2">
+              {AEROBIC_TYPES.map(name => (
+                <button key={name} type="button" className="ui-secondary text-xs" disabled={busy} onClick={() => void startOther(name)}>
+                  <Activity size={15} />{name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="ui-secondary w-full text-xs" disabled={busy} onClick={() => void startOther('休息日', true)}>
+            <Coffee size={15} /> 记录今日休息
+          </button>
+          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        </div>
+      </SheetFrame>
+
+      <SheetFrame
+        open={!!aerobicPick}
+        title={aerobicPick ? `${aerobicPick} · 有氧` : '有氧'}
+        onClose={() => { if (!busy) setAerobicPick(null) }}
+        footer={aerobicPick ? (
+          <div className="sheet-actions">
+            <button type="button" className="ui-secondary text-xs" disabled={busy} onClick={() => void startOther(aerobicPick)}>现在开始计时</button>
+            <button type="button" className="ui-primary text-xs" data-motion-autofocus disabled={busy} onClick={() => recordAerobic(aerobicPick)}>直接补录时长</button>
+          </div>
+        ) : undefined}
+      >
+        <p className="text-xs text-secondary leading-relaxed">做完再记也行：填时长和距离即可，不足 1 分钟也会保存，之后还能在历史记录里修改。</p>
+      </SheetFrame>
+    </div>
+  )
 }

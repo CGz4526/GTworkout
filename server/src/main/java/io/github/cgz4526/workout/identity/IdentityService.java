@@ -35,7 +35,7 @@ public class IdentityService {
         String id = UUID.randomUUID().toString();
         try { users.insert(id, normalized, hash); }
         catch (DuplicateKeyException ex) { throw new ApiFailure(409, "USERNAME_UNAVAILABLE"); }
-        return new UserAccount.PublicUser(id, normalized);
+        return new UserAccount.PublicUser(id, normalized, null, null);
     }
 
     public UserAccount current(Authentication authentication) {
@@ -43,5 +43,33 @@ public class IdentityService {
         UserAccount user = users.findByUsername(authentication.getName());
         if (user == null || !"ACTIVE".equals(user.status())) throw new ApiFailure(401, "AUTHENTICATION_REQUIRED");
         return user;
+    }
+
+    @Transactional
+    public UserAccount.PublicUser updateProfile(Authentication authentication, String displayName, String avatar) {
+        UserAccount user = current(authentication);
+        String cleanName = displayName == null ? null : displayName.trim();
+        if (cleanName != null && cleanName.isEmpty()) cleanName = null;
+        if (cleanName != null && cleanName.codePointCount(0, cleanName.length()) > 32) {
+            throw new ApiFailure(422, "INVALID_INPUT");
+        }
+        String cleanAvatar = avatar == null ? null : avatar.trim();
+        if (cleanAvatar != null && cleanAvatar.isEmpty()) cleanAvatar = null;
+        if (cleanAvatar != null && cleanAvatar.length() > 64) {
+            throw new ApiFailure(422, "INVALID_INPUT");
+        }
+        users.updateProfile(user.id(), cleanName, cleanAvatar);
+        return new UserAccount.PublicUser(user.id(), user.username(), cleanName, cleanAvatar);
+    }
+
+    @Transactional
+    public void changePassword(Authentication authentication, String currentPassword, String newPassword) {
+        UserAccount user = current(authentication);
+        if (currentPassword == null || !passwords.matches(currentPassword, user.passwordHash())) {
+            throw new ApiFailure(400, "INVALID_CREDENTIALS");
+        }
+        CredentialsPolicy.validatePassword(newPassword);
+        String nextHash = passwords.encode(newPassword);
+        users.updatePassword(user.id(), nextHash);
     }
 }

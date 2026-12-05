@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import PageHead from '../components/PageHead'
 import AccountControls from '../components/AccountControls'
 import RestPushControls from '../components/RestPushControls'
-import TrainingImportPanel from '../components/TrainingImportPanel'
+import ThemeToggle from '../components/ThemeToggle'
+import { ChevronRight } from '../components/AppIcon'
 import { useWorkspace } from '../data/useWorkspace'
+import { appVersion } from '../lib/appVersion'
 
 export default function Settings() {
   const workspace = useWorkspace()
   const [message, setMessage] = useState('')
+
   async function exportData() {
     try {
       const blob = new Blob([JSON.stringify({
@@ -24,30 +26,62 @@ export default function Settings() {
       anchor.download = 'workout-account-backup.json'
       document.body.appendChild(anchor); anchor.click(); anchor.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 10000)
-      setMessage('已导出，请妥善保存')
+      setMessage('已导出备份文件')
     } catch { setMessage('导出失败，请重试') }
   }
-  return <div className="cockpit-page settings-page">
-    <PageHead title="我的" subtitle="账号与数据" />
-    <AccountControls />
 
-    <section className="settings-links" aria-label="训练资料">
-      <Link to="/templates"><span>我的模板</span><small>动作、组数与热身</small></Link>
-      <Link to="/exercises"><span>动作库</span><small>部位、搜索与休息</small></Link>
-    </section>
+  return (
+    <div className="px-4 pt-5 space-y-4 pb-8">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-primary">我的</h1>
+          <p className="text-xs text-muted">账号与偏好设置</p>
+        </div>
+        <ThemeToggle />
+      </header>
 
-    <RestPushControls />
+      <AccountControls />
 
-    {workspace.account && <section className="settings-card settings-data">
-      <div className="section-head"><h2>数据</h2><span>有网时自动同步</span></div>
-      <button type="button" className="settings-export" disabled={workspace.loading || workspace.syncing} onClick={() => void exportData()}>
-        <span>导出数据<small>JSON 备份，可自行保存</small></span><span aria-hidden="true">↓</span>
-      </button>
-      <TrainingImportPanel account={workspace.account} onImported={workspace.refresh} />
-      <p className="settings-note">账号数据会在有网时自动上传到服务器；不需要手动云备份。</p>
-      {message && <p role="status" className="settings-note">{message}</p>}
-    </section>}
+      <section className="spotlight-card divide-y divide-border" aria-label="训练资料">
+        {[
+          { to: '/templates', title: '我的模板', desc: '动作、组数与热身' },
+          { to: '/exercises', title: '动作库', desc: '部位分类与默认休息' },
+        ].map(item => (
+          <Link key={item.to} to={item.to} className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-2/40 transition">
+            <div>
+              <strong className="block text-sm font-medium text-primary">{item.title}</strong>
+              <small className="block text-xs text-muted">{item.desc}</small>
+            </div>
+            <ChevronRight size={16} className="text-muted" />
+          </Link>
+        ))}
+      </section>
 
-    <footer className="settings-filing"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2026044533号-2</a></footer>
-  </div>
+      {workspace.account && (
+        <section className="spotlight-card divide-y divide-border" aria-label="系统与数据">
+          <RestPushControls />
+          <button
+            type="button"
+            disabled={workspace.loading || workspace.syncing}
+            onClick={() => void exportData()}
+            className="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-surface-2/40 transition"
+          >
+            <div>
+              <strong className="block text-sm font-medium text-primary">导出 JSON 备份</strong>
+              <small className="block text-xs text-muted">保存全部训练、模板与体重记录</small>
+            </div>
+            <span className="text-xs text-secondary">↓</span>
+          </button>
+          {message && <p role="status" className="px-4 py-2.5 text-xs text-accent-light">{message}</p>}
+        </section>
+      )}
+
+      <footer className="pt-2 text-center space-y-1 text-xs text-muted">
+        <span className="block">版本 {appVersion}</span>
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" className="hover:text-secondary">
+          京ICP备2026044533号-2
+        </a>
+      </footer>
+    </div>
+  )
 }
