@@ -38,18 +38,15 @@ export default function BitmapGrid({ data, selectedKey, onSelect }: {
               {section.days.map(day => {
                 const labels = trendDayLabels(day)
                 const isSelected = day.key === selectedKey
-                const both = day.strength && day.aerobic
                 const tone = day.future
                   ? 'bg-surface-2/25 border-border/30 text-muted/35 opacity-45'
-                  : both
-                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-800 dark:text-amber-200 font-semibold'
-                    : day.strength
-                      ? 'bg-teal-500/20 border-teal-500/45 text-teal-800 dark:text-teal-200 font-semibold'
-                      : day.aerobic
-                        ? 'bg-sky-500/20 border-sky-500/45 text-sky-800 dark:text-sky-200 font-semibold'
-                        : day.rest
-                          ? 'bg-surface-2/85 border-border text-muted'
-                          : 'bg-surface-1/75 border-border/50 text-muted/65'
+                  : day.strength
+                    ? 'bg-teal-500/22 border-teal-500/50 text-teal-900 dark:text-teal-100 font-semibold'
+                    : day.aerobic
+                      ? 'bg-surface-1 border-sky-500/50 text-sky-700 dark:text-sky-300 font-semibold'
+                      : day.rest
+                        ? 'bg-surface-2/80 border-border/70 text-muted'
+                        : 'bg-surface-1/65 border-border/45 text-muted/60'
 
                 return (
                   <button
@@ -59,11 +56,19 @@ export default function BitmapGrid({ data, selectedKey, onSelect }: {
                     onClick={() => onSelect(day.key)}
                     title={`${section.month + 1}月${day.day}日 周${WEEKDAYS[day.weekday]} · ${labels.join(' / ')}`}
                     aria-label={`${section.month + 1}月${day.day}日 ${labels.join(' ')}`}
-                    className={`h-6 rounded-lg border text-[10px] leading-none tabular-nums flex items-center justify-center transition ${tone} ${
+                    className={`relative h-7 rounded-lg border text-[10px] leading-none tabular-nums flex items-center justify-center transition ${tone} ${
                       isSelected ? 'ring-1.5 ring-primary ring-offset-1 ring-offset-surface-0' : ''
                     }`}
                   >
-                    {day.day}
+                    <span>{day.day}</span>
+                    {!day.future && day.aerobic && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-sky-500 text-white text-[7px] font-bold flex items-center justify-center shadow-xs"
+                      >
+                        氧
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -72,11 +77,19 @@ export default function BitmapGrid({ data, selectedKey, onSelect }: {
         )
       })}
 
-      <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted pt-0.5">
-        <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[4px] bg-teal-500/25 border border-teal-500/50 inline-block" /> 仅力量</span>
-        <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[4px] bg-sky-500/25 border border-sky-500/50 inline-block" /> 仅有氧</span>
-        <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[4px] bg-amber-500/25 border border-amber-500/50 inline-block" /> 力+氧</span>
-        <span className="inline-flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-[4px] bg-surface-2 border border-border inline-block" /> 休息</span>
+      <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-muted pt-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <i className="w-3 h-3 rounded-[4px] bg-teal-500/22 border border-teal-500/50 inline-block" />
+          力量日
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3.5 h-3.5 rounded-full bg-sky-500 text-white text-[8px] font-bold inline-flex items-center justify-center">氧</span>
+          有氧角标（可与力量叠加）
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <i className="w-3 h-3 rounded-[4px] bg-surface-2 border border-border inline-block" />
+          休息
+        </span>
       </div>
     </div>
   )

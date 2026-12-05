@@ -358,15 +358,17 @@ export default function Stats() {
                 const status = calendarDayStatus(key, cell, today)
                 const isToday = key === today
                 const isPicked = key === calSelectedDay
+                const hasStrength = Boolean(cell.strength)
+                const hasAerobic = Boolean(cell.aerobic)
                 const cellStyle =
-                  status === 'strength'
-                    ? 'bg-teal-500/16 border-teal-500/40 text-teal-800 dark:text-teal-200 font-semibold'
-                    : status === 'aerobic'
-                      ? 'bg-sky-500/16 border-sky-500/40 text-sky-800 dark:text-sky-200 font-semibold'
-                      : status === 'mixed'
-                        ? 'bg-amber-500/18 border-amber-500/45 text-amber-800 dark:text-amber-200 font-semibold'
+                  status === 'future'
+                    ? 'bg-surface-0/35 border-transparent text-muted/35 opacity-30'
+                    : hasStrength
+                      ? 'bg-teal-500/20 border-teal-500/45 text-teal-900 dark:text-teal-100 font-semibold'
+                      : hasAerobic
+                        ? 'bg-surface-1 border-sky-500/45 text-sky-700 dark:text-sky-300 font-semibold'
                         : status === 'rest'
-                          ? 'bg-surface-2/85 border-border text-muted'
+                          ? 'bg-surface-2/80 border-border text-muted'
                           : 'bg-surface-0/50 border-transparent text-secondary hover:bg-surface-2/50'
                 return (
                   <button
@@ -375,20 +377,25 @@ export default function Stats() {
                     disabled={status === 'future'}
                     aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${isToday ? '，今天' : ''}`}
                     onClick={() => setCalSelectedDay(key)}
-                    className={`relative h-10 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs border transition ${cellStyle} ${
+                    className={`relative h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs border transition ${cellStyle} ${
                       isPicked ? 'ring-1.5 ring-primary' : isToday ? 'ring-1 ring-accent' : ''
-                    } ${status === 'future' ? 'opacity-25' : ''}`}
+                    }`}
                   >
                     <span className="leading-none tabular-nums">{cell.day}</span>
-                    {status === 'strength' && <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />}
-                    {status === 'aerobic' && <i className="w-1.5 h-1.5 rounded-full bg-sky-500" />}
-                    {status === 'mixed' && (
-                      <span className="inline-flex gap-0.5">
-                        <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                        <i className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    {status !== 'future' && hasStrength && (
+                      <span className="text-[9px] leading-none text-teal-700 dark:text-teal-300 font-medium">力</span>
+                    )}
+                    {status !== 'future' && !hasStrength && !hasAerobic && status === 'rest' && (
+                      <Coffee size={9} className="opacity-60" />
+                    )}
+                    {status !== 'future' && hasAerobic && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-sky-500 text-white text-[8px] font-bold flex items-center justify-center shadow-xs"
+                      >
+                        氧
                       </span>
                     )}
-                    {status === 'rest' && <Coffee size={9} className="opacity-65" />}
                   </button>
                 )
               })}

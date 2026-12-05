@@ -52,11 +52,15 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
     : `${session.exercises.length} 动作 · ${completedSets} 组${volume > 0 ? ` · ${Math.round(volume).toLocaleString()} kg` : ''}`
 
   const accentCard = kind === 'strength'
-    ? 'border-l-4 border-l-teal-500 bg-gradient-to-r from-teal-500/[0.06] via-surface-1 to-surface-1'
-    : 'border-l-4 border-l-sky-500 bg-gradient-to-r from-sky-500/[0.05] via-surface-1 to-surface-1'
+    ? 'border-teal-500/35 bg-gradient-to-r from-teal-500/[0.08] via-surface-1 to-surface-1'
+    : 'border-sky-500/35 bg-gradient-to-r from-sky-500/[0.07] via-surface-1 to-surface-1'
 
   return (
-    <article className={`anim-row spotlight-card px-3.5 py-3 space-y-1.5 ${accentCard}`}>
+    <article className={`anim-row spotlight-card pl-4 pr-3.5 py-3 space-y-1.5 ${accentCard}`}>
+      <span
+        aria-hidden="true"
+        className={`absolute left-0 inset-y-0 w-1.5 ${kind === 'strength' ? 'bg-teal-500' : 'bg-sky-500'}`}
+      />
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span

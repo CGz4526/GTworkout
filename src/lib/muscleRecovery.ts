@@ -28,15 +28,27 @@ const GROUPS: { key: MuscleGroupKey; recoveryHours: number }[] = [
   { key: '核心', recoveryHours: 48 },
 ]
 
-export function normalizeMuscleGroup(part: string | null | undefined, hint?: string): MuscleGroupKey | null {
-  const text = `${part ?? ''} ${hint ?? ''}`
-  if (/胸/.test(text)) return '胸'
-  if (/背/.test(text)) return '背'
-  if (/肩/.test(text)) return '肩'
-  if (/腿|臀/.test(text)) return '腿'
-  if (/手臂|二头|三头|臂/.test(text)) return '手臂'
-  if (/核心|腹/.test(text)) return '核心'
+function matchGroup(text: string): MuscleGroupKey | null {
+  if (/核心|腹|举腿|卷腹|平板支撑|转体|前锯肌/.test(text)) return '核心'
+  if (/手臂|二头|三头|臂|弯举|下压/.test(text)) return '手臂'
+  if (/胸|卧推|夹胸|俯卧撑/.test(text)) return '胸'
+  if (/背|划船|下拉|引体|山羊挺身/.test(text)) return '背'
+  if (/肩|推举|推肩|侧平举|前平举|面拉|后束|飞鸟/.test(text)) return '肩'
+  if (/腿|臀|深蹲|硬拉|倒蹬|箭步/.test(text)) return '腿'
   return null
+}
+
+export function normalizeMuscleGroup(part: string | null | undefined, hint?: string): MuscleGroupKey | null {
+  const cleanPart = (part ?? '').trim()
+  if (cleanPart && cleanPart !== '未知') {
+    if (cleanPart === '二头' || cleanPart === '三头' || cleanPart === '手臂') return '手臂'
+    if (cleanPart === '胸' || cleanPart === '背' || cleanPart === '肩' || cleanPart === '腿' || cleanPart === '核心') {
+      return cleanPart
+    }
+    const fromPart = matchGroup(cleanPart)
+    if (fromPart) return fromPart
+  }
+  return hint ? matchGroup(hint) : null
 }
 
 function sessionGroups(session: WorkoutSession, exerciseById: Map<string, Exercise>): Set<MuscleGroupKey> {
