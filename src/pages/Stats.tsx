@@ -333,19 +333,21 @@ export default function Stats() {
             <div className="flex items-center justify-between text-xs px-1 py-1.5 rounded-xl bg-surface-0/70 border border-border/60">
               <div className="flex items-center gap-3.5 px-2 tabular-nums">
                 <span className="inline-flex items-center gap-1.5 text-secondary">
-                  <i className="w-2 h-2 rounded-full bg-teal-500 inline-block" />
+                  <i className="w-2.5 h-2.5 rounded-[3px] bg-teal-500/25 border border-teal-500/45 inline-block" />
                   力量 <b className="text-primary font-semibold">{monthStrength}</b>
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-secondary">
-                  <i className="w-2 h-2 rounded-full bg-sky-500 inline-block" />
+                  <span className="relative overflow-hidden w-2.5 h-2.5 rounded-[3px] bg-surface-1 border border-border inline-block">
+                    <i className="absolute top-0 left-0 w-2 h-2 bg-sky-500 block" style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }} />
+                  </span>
                   有氧 <b className="text-primary font-semibold">{monthAerobic}</b>
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-muted">
-                  <i className="w-2.5 h-0.5 rounded-full bg-muted/60 inline-block" />
+                  <i className="w-2.5 h-2.5 rounded-[3px] bg-surface-2 border border-border/60 inline-block" />
                   休息 <b className="text-secondary font-medium">{monthRest}</b>
                 </span>
               </div>
-              <span className="text-[11px] text-muted pr-2">双点 = 力+氧</span>
+              <span className="text-[11px] text-muted pr-2">左上蓝角 = 有氧</span>
             </div>
 
             <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
@@ -361,15 +363,11 @@ export default function Stats() {
                 const cellStyle =
                   status === 'future'
                     ? 'bg-transparent border-transparent text-muted/30'
-                    : hasStrength && hasAerobic
-                      ? 'bg-gradient-to-br from-teal-500/[0.15] to-sky-500/[0.18] border-teal-500/30 text-primary font-semibold'
-                      : hasStrength
-                        ? 'bg-teal-500/[0.12] border-teal-500/25 text-teal-900 dark:text-teal-100 font-semibold'
-                        : hasAerobic
-                          ? 'bg-sky-500/[0.12] border-sky-500/25 text-sky-900 dark:text-sky-100 font-semibold'
-                          : status === 'rest'
-                            ? 'bg-surface-2/60 border-transparent text-muted'
-                            : 'bg-surface-0/45 border-transparent text-secondary hover:bg-surface-2/50'
+                    : hasStrength
+                      ? 'bg-teal-500/18 border-teal-500/35 text-teal-900 dark:text-teal-100 font-semibold'
+                      : status === 'rest'
+                        ? 'bg-surface-2/70 border-transparent text-muted'
+                        : 'bg-surface-0/55 border-border/50 text-secondary hover:bg-surface-2/50'
                 return (
                   <button
                     key={index}
@@ -377,16 +375,18 @@ export default function Stats() {
                     disabled={status === 'future'}
                     aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${isToday ? '，今天' : ''}`}
                     onClick={() => setCalSelectedDay(key)}
-                    className={`h-11 rounded-xl flex flex-col items-center justify-center gap-1.5 text-xs border transition ${cellStyle} ${
+                    className={`relative overflow-hidden h-10 rounded-xl flex items-center justify-center text-xs border transition ${cellStyle} ${
                       isPicked ? 'ring-1.5 ring-primary' : isToday ? 'ring-1 ring-accent' : ''
                     }`}
                   >
-                    <span className="leading-none tabular-nums">{cell.day}</span>
-                    <span className="h-1.5 flex items-center justify-center gap-1" aria-hidden="true">
-                      {status !== 'future' && hasStrength && <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />}
-                      {status !== 'future' && hasAerobic && <i className="w-1.5 h-1.5 rounded-full bg-sky-500" />}
-                      {status === 'rest' && !hasStrength && !hasAerobic && <i className="w-2.5 h-0.5 rounded-full bg-muted/55" />}
-                    </span>
+                    {status !== 'future' && hasAerobic && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 left-0 w-3 h-3 bg-sky-500"
+                        style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
+                      />
+                    )}
+                    <span className="relative z-10 leading-none tabular-nums">{cell.day}</span>
                   </button>
                 )
               })}
