@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts'
-import { ChevronLeft, ChevronRight, Coffee } from '../components/AppIcon'
+import { ChevronLeft, ChevronRight } from '../components/AppIcon'
 import { Link, useNavigate } from 'react-router-dom'
 import { BODY_PARTS, type WorkoutSession } from '../types'
 import { useWorkspace } from '../data/useWorkspace'
@@ -217,9 +217,8 @@ export default function Stats() {
   const tooltipStyle = { backgroundColor: 'var(--color-surface-1)', border: '1px solid var(--color-border)', borderRadius: 12, color: 'var(--color-primary)', fontSize: 12 }
   const tickStyle = { fontSize: 11, fill: 'var(--color-secondary)' }
   const monthCells = calendarData.weeks.flat()
-  const monthStrengthOnly = monthCells.filter(cell => cell.strength && !cell.aerobic).length
-  const monthAerobicOnly = monthCells.filter(cell => cell.aerobic && !cell.strength).length
-  const monthMixed = monthCells.filter(cell => cell.strength && cell.aerobic).length
+  const monthStrength = monthCells.filter(cell => cell.strength).length
+  const monthAerobic = monthCells.filter(cell => cell.aerobic).length
   const monthRest = monthCells.filter(cell => cell.rest && !cell.strength && !cell.aerobic).length
   const calSelectedSessions = sessions.filter(session => session.finished && localDateKeyOf(session.date) === calSelectedDay)
   const calSelectedDate = localNoonOf(calSelectedDay)
@@ -331,23 +330,22 @@ export default function Stats() {
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 text-center">
-              <div className="rounded-xl bg-teal-500/10 border border-teal-500/25 py-1.5">
-                <strong className="block text-sm font-semibold text-teal-700 dark:text-teal-300 tabular-nums">{monthStrengthOnly}</strong>
-                <span className="text-[10px] text-muted">仅力量</span>
+            <div className="flex items-center justify-between text-xs px-1 py-1.5 rounded-xl bg-surface-0/70 border border-border/60">
+              <div className="flex items-center gap-3.5 px-2 tabular-nums">
+                <span className="inline-flex items-center gap-1.5 text-secondary">
+                  <i className="w-2 h-2 rounded-full bg-teal-500 inline-block" />
+                  力量 <b className="text-primary font-semibold">{monthStrength}</b>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-secondary">
+                  <i className="w-2 h-2 rounded-full bg-sky-500 inline-block" />
+                  有氧 <b className="text-primary font-semibold">{monthAerobic}</b>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-muted">
+                  <i className="w-2.5 h-0.5 rounded-full bg-muted/60 inline-block" />
+                  休息 <b className="text-secondary font-medium">{monthRest}</b>
+                </span>
               </div>
-              <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 py-1.5">
-                <strong className="block text-sm font-semibold text-sky-700 dark:text-sky-300 tabular-nums">{monthAerobicOnly}</strong>
-                <span className="text-[10px] text-muted">仅有氧</span>
-              </div>
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 py-1.5">
-                <strong className="block text-sm font-semibold text-amber-700 dark:text-amber-300 tabular-nums">{monthMixed}</strong>
-                <span className="text-[10px] text-muted">力+氧</span>
-              </div>
-              <div className="rounded-xl bg-surface-0 border border-border py-1.5">
-                <strong className="block text-sm font-semibold text-secondary tabular-nums">{monthRest}</strong>
-                <span className="text-[10px] text-muted">休息</span>
-              </div>
+              <span className="text-[11px] text-muted pr-2">双点 = 力+氧</span>
             </div>
 
             <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
@@ -362,14 +360,16 @@ export default function Stats() {
                 const hasAerobic = Boolean(cell.aerobic)
                 const cellStyle =
                   status === 'future'
-                    ? 'bg-surface-0/35 border-transparent text-muted/35 opacity-30'
-                    : hasStrength
-                      ? 'bg-teal-500/20 border-teal-500/45 text-teal-900 dark:text-teal-100 font-semibold'
-                      : hasAerobic
-                        ? 'bg-surface-1 border-sky-500/45 text-sky-700 dark:text-sky-300 font-semibold'
-                        : status === 'rest'
-                          ? 'bg-surface-2/80 border-border text-muted'
-                          : 'bg-surface-0/50 border-transparent text-secondary hover:bg-surface-2/50'
+                    ? 'bg-transparent border-transparent text-muted/30'
+                    : hasStrength && hasAerobic
+                      ? 'bg-gradient-to-br from-teal-500/[0.15] to-sky-500/[0.18] border-teal-500/30 text-primary font-semibold'
+                      : hasStrength
+                        ? 'bg-teal-500/[0.12] border-teal-500/25 text-teal-900 dark:text-teal-100 font-semibold'
+                        : hasAerobic
+                          ? 'bg-sky-500/[0.12] border-sky-500/25 text-sky-900 dark:text-sky-100 font-semibold'
+                          : status === 'rest'
+                            ? 'bg-surface-2/60 border-transparent text-muted'
+                            : 'bg-surface-0/45 border-transparent text-secondary hover:bg-surface-2/50'
                 return (
                   <button
                     key={index}
@@ -377,25 +377,16 @@ export default function Stats() {
                     disabled={status === 'future'}
                     aria-label={`${calLabel}${cell.day}日 ${calendarStatusLabel[status]}${isToday ? '，今天' : ''}`}
                     onClick={() => setCalSelectedDay(key)}
-                    className={`relative h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs border transition ${cellStyle} ${
+                    className={`h-11 rounded-xl flex flex-col items-center justify-center gap-1.5 text-xs border transition ${cellStyle} ${
                       isPicked ? 'ring-1.5 ring-primary' : isToday ? 'ring-1 ring-accent' : ''
                     }`}
                   >
                     <span className="leading-none tabular-nums">{cell.day}</span>
-                    {status !== 'future' && hasStrength && (
-                      <span className="text-[9px] leading-none text-teal-700 dark:text-teal-300 font-medium">力</span>
-                    )}
-                    {status !== 'future' && !hasStrength && !hasAerobic && status === 'rest' && (
-                      <Coffee size={9} className="opacity-60" />
-                    )}
-                    {status !== 'future' && hasAerobic && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-sky-500 text-white text-[8px] font-bold flex items-center justify-center shadow-xs"
-                      >
-                        氧
-                      </span>
-                    )}
+                    <span className="h-1.5 flex items-center justify-center gap-1" aria-hidden="true">
+                      {status !== 'future' && hasStrength && <i className="w-1.5 h-1.5 rounded-full bg-teal-500" />}
+                      {status !== 'future' && hasAerobic && <i className="w-1.5 h-1.5 rounded-full bg-sky-500" />}
+                      {status === 'rest' && !hasStrength && !hasAerobic && <i className="w-2.5 h-0.5 rounded-full bg-muted/55" />}
+                    </span>
                   </button>
                 )
               })}

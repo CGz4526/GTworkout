@@ -60,8 +60,8 @@ export default function AccountControls() {
           await db.resourceOutbox.update(rIntent.id, { blocked: false })
         }
       })
-      await retryTraining(user.id)
-      await syncResources(user.id)
+      try { await retryTraining(user.id) } catch { /* handled in step 2 */ }
+      try { await syncResources(user.id) } catch { /* handled in step 2 */ }
 
       // Step 2: purge any permanently rejected/corrupt intents still stuck after retry, then reconcile from cloud
       let purged = 0
@@ -86,9 +86,10 @@ export default function AccountControls() {
           }
         }
         for (const res of await db.resources.toArray()) {
-          if (res.state === 'CONFLICT') {
-            for (const rIntent of await db.resourceOutbox.where('resourceId').equals(res.id).toArray()) {
-              await db.resourceOutbox.delete(rIntent.id)
+          if (res.state === 'CONFLICT' || res.state === 'PENDING') {
+            const rIntent = await db.resourceOutbox.get(res.id)
+            if (rIntent) {
+              await db.resourceOutbox.delete(res.id)
               purged++
             }
             if (!res.version) {
@@ -99,10 +100,8 @@ export default function AccountControls() {
           }
         }
         for (const rIntent of await db.resourceOutbox.toArray()) {
-          if (rIntent.blocked) {
-            await db.resourceOutbox.delete(rIntent.id)
-            purged++
-          }
+          await db.resourceOutbox.delete(rIntent.id)
+          purged++
         }
       })
 
