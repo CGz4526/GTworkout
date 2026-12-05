@@ -15,11 +15,11 @@ function isActiveWorkoutRoute(): boolean {
 
 export default function AccountProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CloudUser | null>(null)
-  const workspace = useWorkspaceSnapshot(user?.id)
   const [checking, setChecking] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [message, setMessage] = useState('')
   const [readyAccount, setReadyAccount] = useState('')
+  const workspace = useWorkspaceSnapshot(user?.id, !!user && readyAccount === user.id)
   const generation = useRef(0)
   const refresh = useCallback(() => {
     const ticket = cloudSessionTicket(), epoch = ++generation.current

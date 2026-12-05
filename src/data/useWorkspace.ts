@@ -6,15 +6,15 @@ import { accountTemplates, accountWeights } from './accountResources'
 import type { BodyWeight, Exercise, WorkoutSession, WorkoutTemplate } from '../types'
 
 const empty: { sessions: WorkoutSession[]; exercises: Exercise[]; exerciseDefinitions: Exercise[]; templates: WorkoutTemplate[]; weights: BodyWeight[]; pending: number; failed: boolean; issue: string } = { sessions: [], exercises: [], exerciseDefinitions: [], templates: [], weights: [], pending: 0, failed: false, issue: '' }
-export function useWorkspaceSnapshot(account: string | undefined) {
-  // 账号模式自动补休息日：每次账号切换或首次加载时跑一次，补齐所有缺失日期。
+export function useWorkspaceSnapshot(account: string | undefined, ready = true) {
+  // 账号模式自动补休息日：等首次云端拉取完成后跑一次，补齐缺失日期并清理同日冗余休息日。
   // 用 ref 防止 StrictMode 双调用和重复执行。
   const restDayRanRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!account || restDayRanRef.current === account) return
+    if (!account || !ready || restDayRanRef.current === account) return
     restDayRanRef.current = account
     void ensureAccountRestDays(account).catch(() => {})
-  }, [account])
+  }, [account, ready])
 
   const result = useLiveQuery(async () => {
     if (!account) return { account, data: empty }

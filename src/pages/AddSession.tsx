@@ -8,6 +8,9 @@ import { type ExerciseRecord } from '../types'
 import { isTooShortToRecord } from '../lib/session'
 import { AEROBIC_TYPES } from '../lib/aerobic'
 import { recordsFromTemplate } from '../lib/templateWorkout'
+import { localDateKeyOf, toLocalDateKey } from '../lib/date'
+import { isRestSession } from '../lib/week'
+import { archiveAccountSession } from '../data/accountArchive'
 import { useWorkspace } from '../data/useWorkspace'
 import ExercisePicker from '../components/ExercisePicker'
 import { X } from '../components/AppIcon'
@@ -142,6 +145,19 @@ export default function AddSession({ storage = db, homePath = '/history', accoun
         ? { aerobic: true, distance: distance && Number.isFinite(km) ? km : undefined }
         : {}),
     })
+
+    // 补录成功后，自动移除同一天被系统记上的「休息日」记录
+    const targetDayKey = toLocalDateKey(parsedDate)
+    const sameDayRest = workspace.sessions.filter(
+      s => isRestSession(s) && localDateKeyOf(s.date) === targetDayKey,
+    )
+    for (const restRow of sameDayRest) {
+      if (accountMode && workspace.account) {
+        await archiveAccountSession(workspace.account, restRow.id).catch(() => {})
+      } else {
+        await storage.sessions.delete(restRow.id).catch(() => {})
+      }
+    }
 
     navigate(homePath)
     } catch (error) { setSaveError(error instanceof Error ? error.message : '保存失败，请保留页面重试') }

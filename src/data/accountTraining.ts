@@ -286,10 +286,59 @@ export async function ensureAccountRestDays(account: string): Promise<number> {
   const database = accountDatabase(account)
   const device = await deviceId(database)
   const rows = await database.sessions.toArray()
-  const activeRows = rows.filter(row => !row.cancelled && !row.archived)
+
+  // 1. 清理历史遗留的非 UUID 格式 `rest-YYYY-MM-DD` 未同步脏记录（它们会被服务端 400 拒绝并导致主页红点）
+  const legacyInvalidIds = rows
+    .filter(row => row.id.startsWith('rest-') && !row.version)
+    .map(row => row.id)
+  if (legacyInvalidIds.length > 0) {
+    await database.transaction('rw', database.sessions, database.outbox, async () => {
+      for (const badId of legacyInvalidIds) {
+        await database.sessions.delete(badId)
+        for (const intent of await database.outbox.where('resourceId').equals(badId).toArray()) {
+          await database.outbox.delete(intent.id)
+        }
+      }
+    })
+  }
+
+  const freshRows = legacyInvalidIds.length > 0 ? await database.sessions.toArray() : rows
+  const activeRows = freshRows.filter(row => !row.cancelled && !row.archived)
+
+  // 2. 自动清理「当天已有力量或有氧训练」的多余休息日记录（例如后续补录了训练）
+  const trainedDates = new Set(
+    activeRows
+      .filter(row => row.type !== 'REST' && row.session.trainingType !== 'REST')
+      .map(row => localDateKeyOf(row.session.date))
+      .filter(Boolean),
+  )
+  const redundantRestRows = activeRows.filter(row => {
+    const isRest = row.type === 'REST' || row.session.trainingType === 'REST'
+    if (!isRest) return false
+    const key = localDateKeyOf(row.session.date)
+    return Boolean(key && trainedDates.has(key))
+  })
+  if (redundantRestRows.length > 0) {
+    for (const restRow of redundantRestRows) {
+      if (!restRow.version) {
+        await database.transaction('rw', database.sessions, database.outbox, async () => {
+          await database.sessions.delete(restRow.id)
+          for (const intent of await database.outbox.where('resourceId').equals(restRow.id).toArray()) {
+            await database.outbox.delete(intent.id)
+          }
+        })
+      } else {
+        await patchAccountSession(account, restRow.id, {}, true).catch(() => {})
+      }
+    }
+  }
+
+  const cleanedRows = redundantRestRows.length > 0
+    ? (await database.sessions.toArray()).filter(row => !row.cancelled && !row.archived)
+    : activeRows
 
   // 找第一条已完成记录的日期作为起点
-  const firstFinished = activeRows
+  const firstFinished = cleanedRows
     .filter(row => row.session.finished && localDateKeyOf(row.session.date))
     .sort((a, b) => localDateKeyOf(a.session.date).localeCompare(localDateKeyOf(b.session.date)))[0]
   if (!firstFinished) return 0
@@ -303,16 +352,16 @@ export async function ensureAccountRestDays(account: string): Promise<number> {
   if (!startKey || !endKey || startKey > endKey) return 0
 
   // 收集已有记录的日期集合
-  const existingDates = new Set(activeRows.map(row => localDateKeyOf(row.session.date)).filter(Boolean))
+  const existingDates = new Set(cleanedRows.map(row => localDateKeyOf(row.session.date)).filter(Boolean))
 
-  // 遍历从 startKey 到 endKey 的每一天，补缺失的
+  // 遍历从 startKey 到 endKey 的每一天，补缺失的（使用标准 UUID 以正常同步云端）
   let added = 0
   const current = new Date(localNoonOf(startKey))
   const end = new Date(localNoonOf(endKey))
   while (current <= end) {
     const key = toLocalDateKey(current)
     if (key && !existingDates.has(key)) {
-      const id = `rest-${key}`
+      const id = crypto.randomUUID()
       const session: WorkoutSession = {
         id, templateName: '休息日', date: localNoonOf(key).toISOString(),
         duration: 0, exercises: [], finished: true, aerobic: false, trainingType: 'REST',
