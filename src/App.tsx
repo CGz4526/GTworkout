@@ -7,6 +7,7 @@ import TemplateDetail from './pages/TemplateDetail'
 import PreWorkout from './pages/PreWorkout'
 import SessionDetail from './pages/AccountSessionDetail'
 import History from './pages/History'
+import Feed from './pages/Feed'
 import Stats from './pages/Stats'
 import Settings from './pages/Settings'
 import Cloud from './pages/Cloud'
@@ -52,6 +53,7 @@ function AppLayout() {
               <Route path="/session-detail/:sessionId" element={<SessionDetail />} />
               <Route path="/add-session" element={<AccountAddSessionRoute />} />
               <Route path="/history" element={<History />} />
+              <Route path="/feed" element={<Feed />} />
               <Route path="/stats" element={<Stats />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/cloud" element={<Cloud />} />

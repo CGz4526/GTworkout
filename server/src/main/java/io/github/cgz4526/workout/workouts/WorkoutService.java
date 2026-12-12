@@ -3,9 +3,11 @@ package io.github.cgz4526.workout.workouts;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import io.github.cgz4526.workout.feed.FeedService;
 import io.github.cgz4526.workout.shared.ApiFailure;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -15,8 +17,15 @@ public class WorkoutService {
     private final WorkoutMapper db;
     private final JsonMapper json;
     private final boolean enabled;
-    public WorkoutService(WorkoutMapper db, JsonMapper json, @Value("${workout.training-write-enabled:false}") boolean enabled) {
-        this.db=db; this.json=json; this.enabled=enabled;
+    private final FeedService feed;
+
+    @Autowired
+    public WorkoutService(WorkoutMapper db, JsonMapper json, @Value("${workout.training-write-enabled:false}") boolean enabled, FeedService feed) {
+        this.db = db; this.json = json; this.enabled = enabled; this.feed = feed;
+    }
+
+    public WorkoutService(WorkoutMapper db, JsonMapper json, boolean enabled) {
+        this(db, json, enabled, null);
     }
     public void requireEnabled() { if (!enabled) throw new ApiFailure(503,"TRAINING_NOT_ENABLED"); }
     public record View(JsonNode session,long version,String editorDeviceId,String updatedAt,boolean archived) {
@@ -91,6 +100,13 @@ public class WorkoutService {
             for(var set:ex.path("sets")) db.addSet(user,id,exId,set.path("id").asString(),setPosition++,nullable(set,"weightKg"),nullable(set,"reps"),set.path("completed").asBoolean(),set.path("warmup").asBoolean(),nullable(set,"rpe"));
         }
         JsonNode result=json.readTree(json.writeValueAsString(view(db.find(user,id))));
+        if(feed!=null && !history && input.status()==WorkoutInput.Status.COMPLETED && input.type()!=WorkoutInput.Type.REST) {
+            boolean wasActive = old != null && "ACTIVE".equals(old.status());
+            boolean hasStartedAt = nullable(s, "startedAt") != null;
+            if (wasActive || hasStartedAt) {
+                feed.publishWorkoutCard(user, id, s);
+            }
+        }
         db.remember(user,input.mutationId().toString(),input.requestSha256(),kind,id,json.writeValueAsString(result));
         return result;
     }
