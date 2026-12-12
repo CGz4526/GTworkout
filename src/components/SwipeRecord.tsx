@@ -89,7 +89,7 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
       )}
 
       <div
-        className="relative z-10 transition-transform duration-150 ease-out"
+        className="relative z-10 transition-transform duration-150 ease-out outline-none focus:outline-none"
         role="group"
         aria-label={label}
         tabIndex={0}
@@ -100,10 +100,17 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
         onPointerCancel={() => { start.current = null; dragging.current = false; setOffset(0) }}
         onClick={click}
         onClickCapture={event => {
-          if (!suppressClick.current) return
-          event.preventDefault()
-          event.stopPropagation()
-          suppressClick.current = false
+          if (suppressClick.current) {
+            event.preventDefault()
+            event.stopPropagation()
+            suppressClick.current = false
+            return
+          }
+          if (offset.current !== 0) {
+            event.preventDefault()
+            event.stopPropagation()
+            setOffset(0)
+          }
         }}
         onKeyDown={event => {
           if (event.key === 'ArrowLeft' && onDelete) { event.preventDefault(); setOffset(-80) }

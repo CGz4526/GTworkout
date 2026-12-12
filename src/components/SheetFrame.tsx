@@ -13,14 +13,19 @@ export default function SheetFrame({ open, title, onClose, children, footer, cla
 }) {
   const titleId = useId()
   const opener = useRef<HTMLElement | null>(null)
+  const restoreKeyboardFocus = useRef(false)
   useEffect(() => {
     if (open) {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const el = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      opener.current = el
+      restoreKeyboardFocus.current = Boolean(el?.matches(':focus-visible'))
       return
     }
     const target = opener.current
+    const shouldFocus = restoreKeyboardFocus.current
     opener.current = null
-    if (target?.isConnected) target.focus({ preventScroll: true })
+    restoreKeyboardFocus.current = false
+    if (shouldFocus && target?.isConnected) target.focus({ preventScroll: true })
   }, [open])
   return <MotionDialog
     open={open}

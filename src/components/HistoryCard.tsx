@@ -26,15 +26,18 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
 
   if (kind === 'rest') {
     return (
-      <article className="anim-row rounded-2xl border border-dashed border-border/80 bg-surface-1/50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-muted">
-        <button type="button" className="flex-1 text-left flex items-center gap-2 min-w-0" onClick={onOpen}>
+      <article
+        onClick={onOpen}
+        className="anim-row rounded-2xl border border-dashed border-border/80 bg-surface-1/50 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-muted cursor-pointer active:scale-[0.99] transition"
+      >
+        <div className="flex-1 text-left flex items-center gap-2 min-w-0">
           <span className="font-medium text-secondary">休息日</span>
           {weight !== undefined && <span>· {weight} kg</span>}
           {diet && <span>· {diet}</span>}
-        </button>
+        </div>
         <button
           type="button"
-          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary shrink-0"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary shrink-0 focus:outline-none"
           aria-label="休息日更多操作"
           aria-haspopup="dialog"
           onClick={event => { event.stopPropagation(); onMenu() }}
@@ -56,7 +59,10 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
     : 'border-[1.5px] border-sky-600/55 dark:border-sky-400/50 bg-gradient-to-br from-sky-500/[0.07] via-surface-1 to-surface-1'
 
   return (
-    <article className={`anim-row spotlight-card px-3.5 py-3 space-y-1.5 ${accentCard}`}>
+    <article
+      onClick={onOpen}
+      className={`anim-row spotlight-card px-3.5 py-3 space-y-1.5 cursor-pointer active:scale-[0.99] transition ${accentCard}`}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span
@@ -68,15 +74,15 @@ export default function HistoryCard({ session, weight, duration, onOpen, onMenu 
           >
             {kind === 'strength' ? '力量' : '有氧'}
           </span>
-          <button type="button" className="font-semibold text-sm text-primary truncate text-left" onClick={onOpen}>
+          <span className="font-semibold text-sm text-primary truncate text-left">
             {title}
-          </button>
+          </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-xs text-muted tabular-nums">{duration} · {range}</span>
           <button
             type="button"
-            className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary"
+            className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-muted hover:text-primary focus:outline-none"
             aria-label={`${title}更多操作`}
             aria-haspopup="dialog"
             onClick={event => { event.stopPropagation(); onMenu() }}
