@@ -313,9 +313,9 @@ export default function Feed() {
             })}
           </div>
 
-          <div className="rounded-xl bg-gradient-to-r from-teal-500/[0.08] via-sky-500/[0.06] to-teal-500/[0.08] border border-teal-500/20 px-3 py-2 flex items-center justify-between text-xs tabular-nums">
+          <div className="rounded-xl bg-gradient-to-r from-pink-500/[0.09] via-rose-400/[0.08] to-pink-500/[0.09] border border-pink-400/25 px-3 py-2 flex items-center justify-between text-xs tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-secondary font-medium">
-              <Sparkles size={13} className="text-teal-600 dark:text-teal-400" />
+              <Sparkles size={13} className="text-pink-500 dark:text-pink-300" />
               本周两人合练
             </span>
             <span className="text-primary font-semibold">
@@ -353,7 +353,7 @@ export default function Feed() {
                       <div className="flex items-center gap-1.5">
                         <strong className="text-sm font-semibold text-primary truncate">{authorName}</strong>
                         {post.kind === 'WORKOUT' && (
-                          <span className="px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10px] font-medium shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-pink-500/12 text-pink-600 dark:text-pink-300 text-[10px] font-medium shrink-0">
                             完成训练
                           </span>
                         )}
@@ -375,13 +375,13 @@ export default function Feed() {
 
                 {/* Workout Summary Card */}
                 {post.kind === 'WORKOUT' && workout && (
-                  <div className="rounded-2xl border border-teal-500/25 bg-gradient-to-br from-teal-500/[0.06] via-surface-0 to-surface-0 p-3 flex items-center gap-3">
+                  <div className="rounded-2xl border border-pink-400/25 bg-gradient-to-br from-pink-500/[0.07] via-surface-0 to-surface-0 p-3 flex items-center gap-3">
                     {muscleImg ? (
-                      <div className="w-12 h-12 rounded-xl bg-white ring-1 ring-black/5 overflow-hidden shrink-0 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-xl bg-white ring-1 ring-pink-200/70 overflow-hidden shrink-0 flex items-center justify-center">
                         <img src={muscleImg} alt={workout.title} className="w-full h-full object-contain" loading="lazy" />
                       </div>
                     ) : (
-                      <div className="w-12 h-12 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-300 shrink-0 flex items-center justify-center">
+                      <div className="w-12 h-12 rounded-xl bg-pink-500/15 text-pink-600 dark:text-pink-300 shrink-0 flex items-center justify-center">
                         <Dumbbell size={20} />
                       </div>
                     )}

@@ -37,9 +37,10 @@ function AppLayout() {
   const shellRoot = useRef<HTMLDivElement>(null)
   useDisclosureMotion(shellRoot)
   const isWorkout = location.pathname.startsWith('/session/') || location.pathname.startsWith('/account-session/')
+  const isFeed = location.pathname === '/feed'
 
   return (
-    <AppFrame focus={isWorkout} className={`app-shell${isWorkout ? ' workout-shell' : ''}`}>
+    <AppFrame focus={isWorkout} className={`app-shell${isWorkout ? ' workout-shell' : ''}${isFeed ? ' feed-pink-shell' : ''}`}>
       <div ref={shellRoot} className="app-frame-body">
         <main className="app-main cockpit-main">
           <div ref={motionRoot} className="motion-page-content">
