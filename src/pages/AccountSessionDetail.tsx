@@ -3,11 +3,13 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Download, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
 import { Plus, Clock, Dumbbell, Activity } from '../components/AppIcon'
 import Header from '../components/Header'
 import ExercisePicker from '../components/ExercisePicker'
+import SheetFrame from '../components/SheetFrame'
 import { toggleWorkoutSetType } from '../lib/workoutEntry'
+import { downloadPoster, renderWorkoutPoster } from '../lib/workoutPoster'
 import { FormField } from '../components/FormControls'
 import { useWorkspace } from '../data/useWorkspace'
 import { accountDatabase, reviseAccountSession, toLive, type AccountSession } from '../data/accountTraining'
@@ -44,6 +46,8 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
   const [saveState,setSaveState] = useState<'idle'|'pending'|'saving'|'saved'|'error'>('idle')
   // 历史编辑是自动保存的，删动作 / 删组一按就落库，所以要先确认一次
   const [removing,setRemoving] = useState<{kind:'exercise';index:number;name:string}|{kind:'set';index:number;number:number}|null>(null)
+  const [posterUrl, setPosterUrl] = useState<string | null>(null)
+  const [posterBusy, setPosterBusy] = useState(false)
 
   type Draft = { session: WorkoutSession; date: string; base: HistorySaveBase }
   const timerRef = useRef<number | undefined>(undefined)
@@ -119,6 +123,28 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
     setRemoving(null)
   }
 
+  const generatePoster = async () => {
+    if (posterBusy) return
+    setPosterBusy(true)
+    setMessage('')
+    try {
+      const url = await renderWorkoutPoster({
+        title: current.templateName || (current.aerobic ? '有氧训练' : '自由训练'),
+        dateIso: current.date,
+        durationSeconds: current.duration,
+        isAerobic: current.aerobic === true,
+        distanceKm: current.distance,
+        exercises: current.exercises,
+        userName: workspace.user?.displayName || workspace.user?.username,
+      })
+      setPosterUrl(url)
+    } catch {
+      setMessage('战报生成失败，请重试')
+    } finally {
+      setPosterBusy(false)
+    }
+  }
+
   return <div className="min-h-dvh bg-surface-0 text-primary pb-10"><Header title="训练详情" showBack />
     <div className="max-w-[640px] mx-auto space-y-4 px-4 py-5">
       {!draft && recovery && <div className="ui-notice space-y-2"><p>本机保留了未完成的编辑草稿。</p><button className="ui-secondary min-h-9 px-3 text-xs" onClick={()=>beginEdit(recovery)}>恢复编辑草稿</button></div>}
@@ -128,7 +154,16 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
           {draft && saveLabel && <span role="status" aria-live="polite" className={`text-xs ${saveState === 'error' ? 'text-red-400' : 'text-secondary'}`}>{saveLabel}</span>}
         </div>
         {draft ? <div className="space-y-3"><FormField label="训练名称"><input aria-label="训练名称" maxLength={100} className="ui-input mt-1" value={current.templateName ?? ''} onChange={e=>change({templateName:e.target.value})} /></FormField><FormField label="日期与时间"><input type="datetime-local" required className="ui-input mt-1" value={date} onChange={e=>{setDate(e.target.value); queueChange(draftRef.current ?? current,e.target.value)}} /></FormField></div> : <><div><h1 className="text-xl font-semibold">{current.templateName || '训练记录'}</h1><p className="mt-1 text-xs text-muted">{new Date(current.date).toLocaleString('zh-CN')}</p></div></>}
-        {!draft && current.finished && <button type="button" className="ui-secondary min-h-9 px-3.5 text-xs" disabled={!row || row.version<1 || row.state!=='SYNCED'} onClick={()=>beginEdit()}><Pencil size={14}/> 编辑记录</button>}
+        {!draft && current.finished && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="ui-secondary min-h-9 px-3.5 text-xs" disabled={!row || row.version<1 || row.state!=='SYNCED'} onClick={()=>beginEdit()}><Pencil size={14}/> 编辑记录</button>
+            {!rest && (
+              <button type="button" className="ui-primary min-h-9 px-3.5 text-xs" disabled={posterBusy} onClick={() => void generatePoster()}>
+                <ImageIcon size={14} /> {posterBusy ? '生成中…' : '生成战报图'}
+              </button>
+            )}
+          </div>
+        )}
       </section>
       <section className="grid grid-cols-3 gap-2.5">
         <div className="spotlight-card p-3 space-y-1"><div className="flex items-center gap-1 text-xs text-muted"><Clock size={13}/><span>时长</span></div>{draft && !rest ? <div className="flex items-center gap-1 text-xs"><input aria-label="时长分钟" type="number" inputMode="numeric" min={0} max={10080} className="w-11 bg-surface-0 border border-border rounded px-1 py-0.5 text-center" value={Math.floor(current.duration/60)} onChange={e=>change({duration:Number(e.target.value)*60+current.duration%60})}/><small>分</small><input aria-label="时长秒" type="number" inputMode="numeric" min={0} max={59} className="w-10 bg-surface-0 border border-border rounded px-1 py-0.5 text-center" value={current.duration%60} onChange={e=>change({duration:Math.floor(current.duration/60)*60+Number(e.target.value)})}/><small>秒</small></div> : <strong className="block text-base font-semibold">{Math.floor(current.duration/60)}<small className="text-xs font-normal text-muted ml-0.5">分{current.duration%60}秒</small></strong>}</div>
@@ -145,7 +180,7 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
             <button type="button" className="h-9 w-9 rounded-lg bg-surface-2 text-red-400 inline-flex items-center justify-center" aria-label={`删除动作${index+1}组${number+1}`} onClick={()=>setRemoving({kind:'set',index,number})}><Trash2 size={14}/></button>
           </> : <><strong className="text-sm font-semibold">{set.weight??'—'} kg × {set.reps??'—'}</strong><span className="text-xs text-muted">{set.rpe?`RPE ${set.rpe}`:set.completed?'✓':'未完成'}</span></>}
         </div>)}</div>
-        {draft && <div className="pt-1"><button type="button" className="ui-secondary w-full min-h-9 text-xs" onClick={()=>editExercise(index,item=>({...item,sets:[...item.sets,{id:crypto.randomUUID(),completed:true}]}))}><Plus size={14}/> 添加一组</button><p className="mt-1 text-xs text-muted">点击组号切换热身 / 正式</p></div>}
+        {draft && <div className="pt-1"><button type="button" className="ui-secondary w-full min-h-9 text-xs" onClick={()=>editExercise(index,item=>{ const prev = item.sets.at(-1); return {...item,sets:[...item.sets,{id:crypto.randomUUID(),weight:prev?.weight,reps:prev?.reps,completed:true}]} })}><Plus size={14}/> 添加一组</button><p className="mt-1 text-xs text-muted">点击组号切换热身 / 正式</p></div>}
       </section>)}
       {draft && !rest && !current.aerobic && <button type="button" className="ui-secondary w-full" disabled={!workspace.exercises.length} onClick={()=>setPicking({})}><Plus size={16}/> 添加动作</button>}
       {(draft || current.notes) && <section className="ui-panel"><label className="history-field block text-sm text-secondary">备注{draft ? <textarea maxLength={2000} className="mt-2 w-full" value={current.notes??''} onChange={e=>change({notes:e.target.value})}/> : <p className="mt-2 whitespace-pre-wrap text-primary">{current.notes}</p>}</label></section>}
@@ -168,5 +203,28 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
       choices={removing ? [{ label: '删除', tone: 'danger' as const, onSelect: applyRemoval }] : []}
       onCancel={() => setRemoving(null)}
     />
+    <SheetFrame
+      open={posterUrl !== null}
+      title="训练战报图"
+      onClose={() => setPosterUrl(null)}
+      footer={posterUrl ? (
+        <button
+          type="button"
+          className="ui-primary w-full inline-flex items-center justify-center gap-1.5"
+          onClick={() => downloadPoster(posterUrl, `gtworkout-${new Date(current.date).toISOString().slice(0, 10)}.png`)}
+        >
+          <Download size={15} /> 保存图片到本地
+        </button>
+      ) : undefined}
+    >
+      {posterUrl && (
+        <div className="space-y-2.5">
+          <p className="text-xs text-muted text-center">手机端可直接长按下方战报图保存或转发微信</p>
+          <div className="rounded-2xl overflow-hidden border border-border bg-white shadow-sm">
+            <img src={posterUrl} alt="训练战报图" className="w-full h-auto block" />
+          </div>
+        </div>
+      )}
+    </SheetFrame>
   </div>
 }

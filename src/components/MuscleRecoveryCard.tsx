@@ -28,7 +28,7 @@ export default function MuscleRecoveryCard({
               : '近期训练强度较高，建议适当休息'}
           </p>
         </div>
-        <span className="text-[11px] text-muted">基于近 72 小时</span>
+        <span className="text-[11px] text-muted">基于近 96 小时</span>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

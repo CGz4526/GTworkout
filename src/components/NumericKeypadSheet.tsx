@@ -12,10 +12,12 @@ const FIELD_META: Record<Field, { title: string; unit: string; min: number; max:
 
 const RPE_VALUES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]
 
-export default function NumericKeypadSheet({ field, value, onConfirm, onClose }: {
+export default function NumericKeypadSheet({ field, value, onConfirm, onNext, nextLabel, onClose }: {
   field: Field
   value?: number
   onConfirm: (next?: number) => void
+  onNext?: (next?: number) => void
+  nextLabel?: string
   onClose: () => void
 }) {
   const meta = FIELD_META[field]
@@ -147,10 +149,29 @@ export default function NumericKeypadSheet({ field, value, onConfirm, onClose }:
             </div>
 
             <div className="mt-2.5 flex gap-2">
-              <button type="button" className="gt-dock-sec" onClick={() => pressKey('clear')}>清空</button>
-              <button type="button" className="gt-keypad-confirm" disabled={!valid} onClick={() => commit()}>
-                确认
-              </button>
+              <button type="button" className="gt-dock-sec px-3.5" onClick={() => pressKey('clear')}>清空</button>
+              {onNext && nextLabel ? (
+                <>
+                  <button type="button" className="gt-dock-sec flex-1" disabled={!valid} onClick={() => commit()}>
+                    确认
+                  </button>
+                  <button
+                    type="button"
+                    className="gt-keypad-confirm"
+                    disabled={!valid}
+                    onClick={() => {
+                      if (!valid) return
+                      onNext(parsed)
+                    }}
+                  >
+                    {nextLabel}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="gt-keypad-confirm" disabled={!valid} onClick={() => commit()}>
+                  确认
+                </button>
+              )}
             </div>
           </>
         )}

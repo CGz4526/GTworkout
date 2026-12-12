@@ -31,7 +31,10 @@ export default function BottomNav() {
             <button
               key={path}
               type="button"
-              onClick={() => navigate(path, { replace: true })}
+              onClick={() => {
+                navigate(path, { replace: true })
+                window.scrollTo(0, 0)
+              }}
               aria-current={active ? 'page' : undefined}
               className={`h-10.5 rounded-full flex items-center justify-center gap-1.5 text-xs transition ${
                 active

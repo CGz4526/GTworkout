@@ -20,12 +20,12 @@ export interface MuscleRecoverySummary {
 }
 
 const GROUPS: { key: MuscleGroupKey; recoveryHours: number }[] = [
-  { key: '胸', recoveryHours: 72 },
-  { key: '背', recoveryHours: 72 },
-  { key: '肩', recoveryHours: 48 },
-  { key: '腿', recoveryHours: 72 },
-  { key: '手臂', recoveryHours: 48 },
-  { key: '核心', recoveryHours: 48 },
+  { key: '胸', recoveryHours: 96 },
+  { key: '背', recoveryHours: 96 },
+  { key: '肩', recoveryHours: 72 },
+  { key: '腿', recoveryHours: 96 },
+  { key: '手臂', recoveryHours: 72 },
+  { key: '核心', recoveryHours: 72 },
 ]
 
 function matchGroup(text: string): MuscleGroupKey | null {

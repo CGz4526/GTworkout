@@ -56,7 +56,8 @@ export function appendWorkoutSet(exercise: ExerciseRecord, warmup: boolean, choi
   const working = exercise.sets.filter(set => !set.warmup)
   const preceding = warmup ? warmups : [...warmups, ...working]
   const weight = choice === 'blank' ? undefined : choice === 'inherit' ? preceding.at(-1)?.weight : preceding.slice().reverse().find(set => set.weight != null)?.weight
-  const set: SetRecord = { weight, reps: preceding.at(-1)?.reps ?? 12, completed: false, ...(warmup ? { warmup: true } : {}) }
+  const reps = choice === 'blank' ? undefined : preceding.slice().reverse().find(set => set.reps != null)?.reps ?? 12
+  const set: SetRecord = { weight, reps, completed: false, ...(warmup ? { warmup: true } : {}) }
   return { ...exercise, sets: warmup ? [...warmups, set, ...working] : [...exercise.sets, set] }
 }
 

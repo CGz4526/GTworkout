@@ -14,6 +14,7 @@ export default function AppFrame({ children, focus = false, className = '' }: {
     const root = ref.current
     if (!root) return
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return
       const cards = root.querySelectorAll<HTMLElement>('.spotlight-card')
       cards.forEach(card => {
         const rect = card.getBoundingClientRect()

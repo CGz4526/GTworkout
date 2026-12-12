@@ -17,16 +17,30 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        workbox: { importScripts: [`${base}rest-push-worker.js`], navigateFallbackDenylist: [/\/api(?:\/|$)/, /\/actuator(?:\/|$)/] },
-        includeAssets: ['favicon.svg', 'icons/*.png'],
+        workbox: {
+          importScripts: [`${base}rest-push-worker.js`],
+          navigateFallbackDenylist: [/\/api(?:\/|$)/, /\/actuator(?:\/|$)/],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff2}'],
+          runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.(?:jpg|jpeg|png|webp|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gtworkout-visual-assets',
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              },
+            },
+          ],
+        },
+        includeAssets: ['favicon.svg', 'icons/*.png', 'assets/*.jpg'],
         manifest: {
           name: '健身记录',
           short_name: '健身记录',
           description: '个人健身训练记录工具',
           // 与 index.html 的 <meta name="theme-color"> 保持一致：
           // 默认按浅色主题，深色主题下由 index.html 的内联脚本改写。
-          theme_color: '#f8f9f7',
-          background_color: '#f8f9f7',
+          theme_color: '#f4f6f9',
+          background_color: '#f4f6f9',
           display: 'standalone',
           start_url: base,
           scope: base,

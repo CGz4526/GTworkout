@@ -972,7 +972,7 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
           </div>
           <div className="gt-rest-controls">
             <button type="button" className="gt-rest-btn" onClick={() => setRestEndTime(t => (t ? Math.max(Date.now() + 5000, t - 15000) : null))}>-15s</button>
-            <button type="button" className="gt-rest-btn" onClick={() => setRestEndTime(t => (t ? t + 15000 : Date.now() + 15000))}>+15s</button>
+            <button type="button" className="gt-rest-btn" onClick={() => setRestEndTime(t => (t ? t + 30000 : Date.now() + 30000))}>+30s</button>
             <button type="button" className="gt-rest-skip" onClick={() => setRestEndTime(null)}>跳过</button>
           </div>
         </div>
@@ -997,6 +997,7 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
 
       {keypad && (
         <NumericKeypadSheet
+          key={`${keypad.exIdx}-${keypad.setIdx}-${keypad.field}`}
           field={keypad.field}
           value={exercises[keypad.exIdx]?.sets[keypad.setIdx]?.[keypad.field]}
           onClose={() => setKeypad(null)}
@@ -1008,6 +1009,40 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
               keypad.field === 'rpe' && val !== undefined ? clampRpe(val) : val,
             )
           }}
+          nextLabel={
+            keypad.field === 'weight'
+              ? '下一项 →'
+              : keypad.field === 'reps' && !exercises[keypad.exIdx]?.sets[keypad.setIdx]?.completed
+                ? '确认并完成 ✓'
+                : undefined
+          }
+          onNext={
+            keypad.field === 'weight'
+              ? val => {
+                  updateSet(keypad.exIdx, keypad.setIdx, 'weight', val)
+                  setKeypad({ exIdx: keypad.exIdx, setIdx: keypad.setIdx, field: 'reps' })
+                }
+              : keypad.field === 'reps' && !exercises[keypad.exIdx]?.sets[keypad.setIdx]?.completed
+                ? val => {
+                    primeAudio()
+                    const seconds = restFor(keypad.exIdx)
+                    setRestEndTime(Date.now() + seconds * 1000)
+                    setExercises(
+                      exercises.map((ex, i) =>
+                        i === keypad.exIdx
+                          ? {
+                              ...ex,
+                              sets: ex.sets.map((s, j) =>
+                                j === keypad.setIdx ? { ...s, reps: val, completed: true } : s,
+                              ),
+                            }
+                          : ex,
+                      ),
+                    )
+                    setKeypad(null)
+                  }
+                : undefined
+          }
         />
       )}
 
