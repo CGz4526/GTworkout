@@ -37,6 +37,8 @@ public interface FeedMapper {
 
     record ReactionRow(String postId, String userId, String emoji) {}
 
+    record ActivePostRow(String id, String authorId) {}
+
     record CoupleMemberRow(
             String id,
             String username,
@@ -44,7 +46,8 @@ public interface FeedMapper {
             String avatar,
             String moodEmoji,
             String moodText,
-            String moodUpdatedAt
+            String moodUpdatedAt,
+            boolean trainedToday
     ) {}
 
     record WeeklySummaryRow(int sessions, int durationSeconds, double volumeKg) {}
@@ -100,8 +103,8 @@ public interface FeedMapper {
             @Param("limit") int limit
     );
 
-    @Select("SELECT id::text, author_id::text AS authorId FROM feed_post WHERE id = CAST(#{id} AS uuid) AND NOT deleted")
-    PostRow findActivePost(@Param("id") String id);
+    @Select("SELECT id::text AS id, author_id::text AS authorId FROM feed_post WHERE id = CAST(#{id} AS uuid) AND NOT deleted")
+    ActivePostRow findActivePost(@Param("id") String id);
 
     @Update("UPDATE feed_post SET deleted = true WHERE id = CAST(#{id} AS uuid) AND author_id = CAST(#{authorId} AS uuid) AND NOT deleted")
     int softDeletePost(@Param("id") String id, @Param("authorId") String authorId);
@@ -203,7 +206,16 @@ public interface FeedMapper {
             u.avatar AS avatar,
             m.mood_emoji AS moodEmoji,
             m.mood_text AS moodText,
-            m.updated_at::text AS moodUpdatedAt
+            m.updated_at::text AS moodUpdatedAt,
+            EXISTS (
+                SELECT 1
+                FROM live_session ls
+                WHERE ls.user_id = u.id
+                  AND ls.status = 'COMPLETED'
+                  AND NOT ls.archived
+                  AND ls.type <> 'REST'
+                  AND ls.local_date = CAST(#{localDate} AS date)
+            ) AS trainedToday
         FROM app_user u
         LEFT JOIN couple_daily_mood m ON m.user_id = u.id AND m.local_date = CAST(#{localDate} AS date)
         WHERE u.status = 'ACTIVE'

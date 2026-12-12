@@ -32,7 +32,7 @@ export default defineConfig(() => {
             },
           ],
         },
-        includeAssets: ['favicon.svg', 'icons/*.png', 'assets/*.jpg'],
+        includeAssets: ['favicon.svg', 'icons/*.png', 'assets/*.jpg', 'assets/*.svg'],
         manifest: {
           name: '健身记录',
           short_name: '健身记录',

@@ -69,7 +69,8 @@ public class FeedService {
             String avatar,
             String moodEmoji,
             String moodText,
-            String moodUpdatedAt
+            String moodUpdatedAt,
+            boolean trainedToday
     ) {}
 
     public record CoupleHeaderView(
@@ -333,7 +334,8 @@ public class FeedService {
                         m.avatar(),
                         m.moodEmoji(),
                         m.moodText(),
-                        m.moodUpdatedAt()
+                        m.moodUpdatedAt(),
+                        m.trainedToday()
                 ))
                 .toList();
         var weekly = db.weeklySummary(weekStart.toString(), weekEnd.toString());

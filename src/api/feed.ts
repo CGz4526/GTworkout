@@ -57,6 +57,7 @@ export interface CoupleMember {
   moodEmoji?: string | null
   moodText?: string | null
   moodUpdatedAt?: string | null
+  trainedToday?: boolean
 }
 
 export interface CoupleHeader {

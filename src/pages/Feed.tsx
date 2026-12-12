@@ -179,7 +179,9 @@ export default function Feed() {
     try {
       const updated = await toggleFeedReaction(postId, emoji)
       setPosts(prev => prev.map(p => (p.id === postId ? { ...p, reactions: updated } : p)))
-    } catch { /* ignore transient error */ }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '操作失败，请重试')
+    }
   }
 
   const handleAddComment = async (postId: string) => {
@@ -281,6 +283,7 @@ export default function Feed() {
             {header.members.map(member => {
               const isMe = member.id === workspace.user?.id
               const name = displayNameOf(member)
+              const trained = Boolean(member.trainedToday)
               return (
                 <button
                   key={member.id}
@@ -294,7 +297,17 @@ export default function Feed() {
                   }`}
                 >
                   <div className="relative shrink-0">
-                    <UserAvatar avatar={member.avatar} name={name} sizeClass="w-10 h-10" textClass="text-sm" />
+                    <div className={trained ? 'trained-avatar-ring' : ''}>
+                      <UserAvatar avatar={member.avatar} name={name} sizeClass="w-10 h-10" textClass="text-sm" />
+                    </div>
+                    {trained && (
+                      <span
+                        title="今日已训练"
+                        className="absolute -top-1.5 -left-1.5 px-1 h-4 rounded-full bg-gradient-to-r from-pink-500 to-rose-400 text-white text-[9px] font-bold leading-4 shadow-xs tracking-tight"
+                      >
+                        已练
+                      </span>
+                    )}
                     <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-surface-1 border border-border flex items-center justify-center text-xs shadow-xs">
                       {member.moodEmoji || (isMe ? '➕' : '💤')}
                     </span>
@@ -339,6 +352,7 @@ export default function Feed() {
           {posts.map(post => {
             const isMine = post.author.id === workspace.user?.id
             const authorName = displayNameOf(post.author)
+            const authorTrainedToday = Boolean(header?.members.find(m => m.id === post.author.id)?.trainedToday)
             const workout = post.workout
             const muscleImg = workout ? muscleAssetOf(null, workout.title) : null
             const commentsExpanded = commentOpenId === post.id || post.comments.length > 0
@@ -348,7 +362,9 @@ export default function Feed() {
                 {/* Post Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <UserAvatar avatar={post.author.avatar} name={authorName} sizeClass="w-9 h-9" textClass="text-sm" />
+                    <div className={authorTrainedToday ? 'trained-avatar-ring shrink-0' : 'shrink-0'}>
+                      <UserAvatar avatar={post.author.avatar} name={authorName} sizeClass="w-9 h-9" textClass="text-sm" />
+                    </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <strong className="text-sm font-semibold text-primary truncate">{authorName}</strong>
