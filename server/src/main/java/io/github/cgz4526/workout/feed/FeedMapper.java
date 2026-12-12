@@ -57,12 +57,15 @@ public interface FeedMapper {
         VALUES (CAST(#{id} AS uuid), CAST(#{authorId} AS uuid), 'WORKOUT', CAST(#{sessionId} AS uuid), NULL, CAST(#{snapshot} AS jsonb))
         ON CONFLICT (session_id) DO NOTHING
         """)
-    void insertWorkoutPost(
+    int insertWorkoutPost(
             @Param("id") String id,
             @Param("authorId") String authorId,
             @Param("sessionId") String sessionId,
             @Param("snapshot") String snapshot
     );
+
+    @Select("SELECT COALESCE(NULLIF(TRIM(display_name), ''), normalized_username) FROM app_user WHERE id = CAST(#{id} AS uuid)")
+    String findUserDisplayName(@Param("id") String id);
 
     @Insert("""
         INSERT INTO feed_post (id, author_id, kind, session_id, content, workout_snapshot)

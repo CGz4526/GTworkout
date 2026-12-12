@@ -55,8 +55,8 @@ export default function RestPushControls() {
     <div className="px-4 py-3.5 space-y-2">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <strong className="block text-sm font-medium text-primary">后台休息提醒</strong>
-          <small className="block text-xs text-muted">{enabled ? '锁屏后推送通知' : '未开启'}</small>
+          <strong className="block text-sm font-medium text-primary">后台推送提醒</strong>
+          <small className="block text-xs text-muted">{enabled ? '休息结束与动态更新时锁屏推送' : '未开启'}</small>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {enabled && (

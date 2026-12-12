@@ -27,7 +27,9 @@ public class RestPushGateway {
     if(service==null)return 503;
     try {
       PushEndpointPolicy.validate(endpoint);
-      var notification=Notification.builder().endpoint(endpoint).userPublicKey(key).userAuth(auth).payload(payload).ttl(Math.max(0,Math.min(30,ttl))).urgency(Urgency.HIGH).topic(topic).build();
+      var builder=Notification.builder().endpoint(endpoint).userPublicKey(key).userAuth(auth).payload(payload).ttl(Math.max(0,Math.min(3600,ttl))).urgency(Urgency.HIGH);
+      if(topic!=null&&!topic.isBlank())builder.topic(topic);
+      var notification=builder.build();
       var request=service.preparePost(notification,Encoding.AES128GCM);
       PushEndpointPolicy.validate(request.getURI().toString());
       var config=RequestConfig.custom().setConnectTimeout(4000).setSocketTimeout(4000).setConnectionRequestTimeout(1000).build();

@@ -1,7 +1,9 @@
 package io.github.cgz4526.workout.restpush;
 
+import jakarta.annotation.PreDestroy;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -13,7 +15,13 @@ import tools.jackson.databind.json.JsonMapper;
 public class RestPushService {
   private final JdbcTemplate db; private final RestPushGateway gateway; private final TransactionTemplate tx;
   private final JsonMapper json;
+  private final ExecutorService asyncSender = Executors.newSingleThreadExecutor(r -> {
+    var t = new Thread(r, "couple-feed-push");
+    t.setDaemon(true);
+    return t;
+  });
   public RestPushService(JdbcTemplate db,RestPushGateway gateway,PlatformTransactionManager manager,JsonMapper json){this.db=db;this.gateway=gateway;tx=new TransactionTemplate(manager);this.json=json;}
+  @PreDestroy void shutdownAsync(){asyncSender.shutdownNow();}
   public record SubscriptionView(String id,boolean enabled) {}
   public record ReminderView(long version,Long endsAt,String state) {}
   private UUID uuid(String value){try{return UUID.fromString(value);}catch(Exception ex){throw new ApiFailure(422,"INVALID_PUSH_INPUT");}}
@@ -72,7 +80,7 @@ public class RestPushService {
       return get(user,session,device);
     });
   }
-  public boolean deliverable(String user,String id,long version){return db.queryForObject("SELECT count(*) FROM rest_push_reminder r JOIN rest_push_subscription p ON p.id=r.subscription_id JOIN live_session s ON s.id=r.session_id AND s.user_id=r.user_id WHERE r.id=? AND r.user_id=? AND r.version=? AND r.state IN ('SENDING','SENT') AND r.ends_at>now()-interval '30 seconds' AND r.ends_at<=now() AND p.enabled AND EXISTS(SELECT 1 FROM app_user u WHERE u.id=r.user_id AND u.status='ACTIVE') AND s.status='ACTIVE' AND NOT s.archived AND EXISTS(SELECT 1 FROM spring_session a WHERE a.session_id=p.session_identifier AND a.expiry_time>extract(epoch FROM now())*1000)",Integer.class,uuid(id),uuid(user),version)>0;}
+  public boolean deliverable(String user,String id,long version){return db.queryForObject("SELECT count(*) FROM rest_push_reminder r JOIN rest_push_subscription p ON p.id=r.subscription_id JOIN live_session s ON s.id=r.session_id AND s.user_id=r.user_id WHERE r.id=? AND r.user_id=? AND r.version=? AND r.state IN ('SENDING','SENT') AND r.ends_at>now()-interval '90 seconds' AND r.ends_at<=now() AND p.enabled AND EXISTS(SELECT 1 FROM app_user u WHERE u.id=r.user_id AND u.status='ACTIVE') AND s.status='ACTIVE' AND NOT s.archived AND EXISTS(SELECT 1 FROM spring_session a WHERE a.session_id=p.session_identifier AND a.expiry_time>extract(epoch FROM now())*1000)",Integer.class,uuid(id),uuid(user),version)>0;}
   public void test(String user,String device){
     enabled();var sub=tx.execute(t->{lock(user);var s=subscription(user,device);if(!Boolean.TRUE.equals(s.get("enabled")))throw new ApiFailure(409,"PUSH_NOT_SUBSCRIBED");
       int n=db.update("UPDATE rest_push_subscription SET last_test_at=now() WHERE id=? AND (last_test_at IS NULL OR last_test_at<now()-interval '60 seconds')",s.get("id"));if(n!=1)throw new ApiFailure(429,"PUSH_RATE_LIMITED");return s;});
@@ -94,14 +102,53 @@ public class RestPushService {
       String user=r.get("user_id").toString();
       if(!deliverable(user,id.toString(),version)){db.update("UPDATE rest_push_reminder SET state='EXPIRED',last_error='NO_LONGER_VALID' WHERE id=? AND version=? AND state='SENDING'",id,version);continue;}
       long end=((Number)r.get("request_end")).longValue();
-      String payload=json.writeValueAsString(Map.of("id",id.toString(),"version",version,"sessionId",r.get("session_id").toString(),"endsAt",end,"expiresAt",end+30000));
-      int ttl=(int)Math.max(0,Math.min(30,(end+30000-System.currentTimeMillis())/1000));
+      String payload=json.writeValueAsString(Map.of("id",id.toString(),"version",version,"sessionId",r.get("session_id").toString(),"endsAt",end,"expiresAt",end+90000));
+      int ttl=(int)Math.max(15,Math.min(90,(end+90000-System.currentTimeMillis())/1000));
       int status=gateway.send(r.get("endpoint").toString(),r.get("p256dh").toString(),r.get("auth").toString(),payload,id.toString().replace("-", ""),ttl);
       tx.executeWithoutResult(t->{
         if(status==404||status==410)db.update("UPDATE rest_push_subscription SET enabled=false WHERE id=?",r.get("subscription_id"));
-        boolean retry=(status==429||status>=500)&&((Number)r.get("attempts")).intValue()<3&&System.currentTimeMillis()<end+20000;
+        boolean retry=(status==429||status>=500)&&((Number)r.get("attempts")).intValue()<3&&System.currentTimeMillis()<end+45000;
         db.update("UPDATE rest_push_reminder SET state=?,next_attempt_at=now()+interval '3 seconds',lease_until=NULL,last_error=?,updated_at=now() WHERE id=? AND version=? AND state='SENDING'",status>=200&&status<300?"SENT":retry?"PENDING":"FAILED",status>=200&&status<300?null:"HTTP_"+status,id,version);
       });
     }
+  }
+
+  /** Asynchronously notify all other active couple accounts with enabled push subscriptions. */
+  public void notifyOtherUsers(String excludeUserId, String title, String body, String urlPath, String tag) {
+    if (!gateway.enabled() || excludeUserId == null) return;
+    UUID excluded;
+    try { excluded = UUID.fromString(excludeUserId); } catch (Exception ex) { return; }
+    List<Map<String, Object>> targets = db.queryForList(
+        "SELECT p.id, p.endpoint, p.p256dh, p.auth " +
+        "FROM rest_push_subscription p " +
+        "JOIN app_user u ON u.id = p.user_id " +
+        "WHERE p.enabled AND u.status = 'ACTIVE' AND p.user_id <> ?",
+        excluded
+    );
+    if (targets.isEmpty()) return;
+    String payload = json.writeValueAsString(Map.of(
+        "kind", "feed",
+        "title", title,
+        "body", body,
+        "url", urlPath == null ? "feed" : urlPath,
+        "tag", tag == null ? "couple-feed" : tag
+    ));
+    asyncSender.submit(() -> {
+      for (var sub : targets) {
+        try {
+          int status = gateway.send(
+              sub.get("endpoint").toString(),
+              sub.get("p256dh").toString(),
+              sub.get("auth").toString(),
+              payload,
+              null,
+              3600
+          );
+          if (status == 404 || status == 410) {
+            db.update("UPDATE rest_push_subscription SET enabled=false, updated_at=now() WHERE id=?", sub.get("id"));
+          }
+        } catch (Exception ignored) { /* never block or leak endpoint */ }
+      }
+    });
   }
 }

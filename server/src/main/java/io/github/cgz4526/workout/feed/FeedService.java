@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import io.github.cgz4526.workout.restpush.RestPushService;
 import io.github.cgz4526.workout.shared.ApiFailure;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -24,10 +25,12 @@ public class FeedService {
 
     private final FeedMapper db;
     private final JsonMapper json;
+    private final RestPushService push;
 
-    public FeedService(FeedMapper db, JsonMapper json) {
+    public FeedService(FeedMapper db, JsonMapper json, RestPushService push) {
         this.db = db;
         this.json = json;
+        this.push = push;
     }
 
     public record AuthorView(String id, String username, String displayName, String avatar) {}
@@ -126,12 +129,18 @@ public class FeedService {
                 distanceKm,
                 localDate
         );
-        db.insertWorkoutPost(
+        int inserted = db.insertWorkoutPost(
                 UUID.randomUUID().toString(),
                 userId,
                 sessionId,
                 json.writeValueAsString(snapshot)
         );
+        if (inserted > 0) {
+            String actor = actorName(userId);
+            int mins = Math.max(1, Math.round(duration / 60f));
+            String summary = title + " · " + mins + " 分钟";
+            push.notifyOtherUsers(userId, actor + " 完成了训练", summary, "feed", "feed-workout-" + sessionId);
+        }
     }
 
     public FeedPage list(String viewerId, int limit, String cursor) {
@@ -259,8 +268,14 @@ public class FeedService {
         }
         db.markRead(authorId);
         var page = list(authorId, 1, null);
-        return page.items().stream().filter(p -> p.id().equals(postId)).findFirst()
+        var created = page.items().stream().filter(p -> p.id().equals(postId)).findFirst()
                 .orElseThrow(() -> new ApiFailure(500, "POST_LOAD_FAILED"));
+        String actor = actorName(authorId);
+        String body = !cleanContent.isEmpty()
+                ? truncate(cleanContent, 50)
+                : ("分享了 " + cleanMedia.size() + " 张照片");
+        push.notifyOtherUsers(authorId, actor + " 发了一条新动态", body, "feed", "feed-post-" + postId);
+        return created;
     }
 
     @Transactional
@@ -283,6 +298,8 @@ public class FeedService {
         String commentId = UUID.randomUUID().toString();
         db.insertComment(commentId, postId, authorId, clean);
         db.markRead(authorId);
+        String actor = actorName(authorId);
+        push.notifyOtherUsers(authorId, actor + " 评论了动态", truncate(clean, 50), "feed", "feed-comment-" + commentId);
         return db.listCommentsForPosts(List.of(postId)).stream()
                 .filter(c -> c.id().equals(commentId))
                 .map(c -> new CommentView(
@@ -310,6 +327,8 @@ public class FeedService {
         int removed = db.deleteReaction(postId, userId, emoji);
         if (removed == 0) {
             db.insertReaction(postId, userId, emoji);
+            String actor = actorName(userId);
+            push.notifyOtherUsers(userId, actor + " 给你点了 " + emoji, "快去动态看看吧", "feed", "feed-react-" + postId);
         }
         Map<String, List<String>> byEmoji = new LinkedHashMap<>();
         for (var r : db.listReactionsForPosts(List.of(postId))) {
@@ -361,6 +380,16 @@ public class FeedService {
     @Transactional
     public void markRead(String userId) {
         db.markRead(userId);
+    }
+
+    private String actorName(String userId) {
+        String name = db.findUserDisplayName(userId);
+        return (name == null || name.isBlank()) ? "TA" : name;
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 
     private static LocalDate parseLocalDate(String value) {
