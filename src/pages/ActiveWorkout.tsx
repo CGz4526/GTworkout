@@ -560,7 +560,10 @@ export default function ActiveWorkout({ storage = db, homePath = '/', accountMod
 
   if (showSummary) {
     return (
-      <div className="min-h-dvh bg-surface-0 text-primary px-4 pt-5 pb-12">
+      <div
+        className="min-h-dvh bg-surface-0 text-primary px-4 pb-12"
+        style={{ paddingTop: 'calc(20px + env(safe-area-inset-top))' }}
+      >
         <div className="max-w-[560px] mx-auto space-y-4">
           <header className="flex items-center justify-between">
             <div>

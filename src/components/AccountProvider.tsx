@@ -5,6 +5,7 @@ import { AccountContext } from '../data/accountContext'
 import { accountDatabase } from '../data/accountTraining'
 import { refreshAccountTraining } from '../sync/trainingSync'
 import { syncResources } from '../data/accountResources'
+import { ensureAccountDefaults } from '../data/seedAccountDefaults'
 import { WorkspaceContext, useWorkspaceSnapshot } from '../data/useWorkspace'
 
 function isActiveWorkoutRoute(): boolean {
@@ -33,6 +34,7 @@ export default function AccountProvider({ children }: { children: ReactNode }) {
       setSyncing(true)
       await refreshAccountTraining(identity.id)
       if (isCloudSessionCurrent(ticket) && epoch === generation.current) await syncResources(identity.id)
+      if (isCloudSessionCurrent(ticket) && epoch === generation.current) await ensureAccountDefaults(identity.id)
       if (isCloudSessionCurrent(ticket) && epoch === generation.current) { setMessage(''); setReadyAccount(identity.id) }
     }).catch(async () => {
       if (!isCloudSessionCurrent(ticket) || epoch !== generation.current) return

@@ -15,7 +15,7 @@ const db = new Dexie('WorkoutDB') as Dexie & {
   weights: EntityTable<BodyWeight, 'date'>
 }
 
-const DEFAULT_EXERCISES: Exercise[] = [
+export const DEFAULT_EXERCISES: Exercise[] = [
   // 肩
   { id: 'ex-1', name: '绳索面拉', bodyPart: '肩', createdAt: 1 },
   { id: 'ex-2', name: '哑铃推举', bodyPart: '肩', createdAt: 2 },
@@ -73,7 +73,7 @@ const DEFAULT_EXERCISES: Exercise[] = [
   { id: 'ex-48', name: '仰卧举腿', bodyPart: '核心', createdAt: 48 },
 ]
 
-const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
+export const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
   {
     id: 'tpl-shoulder',
     name: '肩训日',

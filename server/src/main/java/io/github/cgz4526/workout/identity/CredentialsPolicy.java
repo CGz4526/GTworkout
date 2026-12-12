@@ -28,7 +28,7 @@ public final class CredentialsPolicy {
                 throw invalidPassword();
             }
         }
-        if (password.codePointCount(0, password.length()) < 8
+        if (password.codePointCount(0, password.length()) < 6
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) throw invalidPassword();
     }
 

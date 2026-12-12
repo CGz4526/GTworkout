@@ -180,6 +180,14 @@
   animation: fadeSlideUp 0.26s var(--ease-soft) backwards;
 }
 
+.app-frame:not(.is-focus) {
+  padding-top: env(safe-area-inset-top);
+}
+
+.app-header {
+  padding-top: env(safe-area-inset-top);
+}
+
 /* ---- App Shell & Floating PillNav ---- */
 .app-shell {
   min-height: 100dvh;

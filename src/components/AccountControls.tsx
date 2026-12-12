@@ -290,8 +290,8 @@ export default function AccountControls() {
       <SheetFrame open={pwdOpen} title="修改密码" onClose={() => { if (!busy) setPwdOpen(false) }}>
         <form className="space-y-3" onSubmit={event => void savePassword(event)}>
           <FormField label="当前密码"><input type="password" required autoComplete="current-password" value={curPwd} onChange={e => setCurPwd(e.target.value)} className="ui-input mt-1" /></FormField>
-          <FormField label="新密码（至少 10 位）"><input type="password" required minLength={10} autoComplete="new-password" value={newPwd} onChange={e => setNewPwd(e.target.value)} className="ui-input mt-1" /></FormField>
-          <FormField label="确认新密码"><input type="password" required minLength={10} autoComplete="new-password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)} className="ui-input mt-1" /></FormField>
+          <FormField label="新密码（至少 6 位）"><input type="password" required minLength={6} autoComplete="new-password" value={newPwd} onChange={e => setNewPwd(e.target.value)} className="ui-input mt-1" /></FormField>
+          <FormField label="确认新密码"><input type="password" required minLength={6} autoComplete="new-password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)} className="ui-input mt-1" /></FormField>
           {pwdError && <p role="alert" className="text-xs text-red-500">{pwdError}</p>}
           {pwdSuccess && <p role="status" className="text-xs text-accent-light">{pwdSuccess}</p>}
           <div className="sheet-actions pt-1">

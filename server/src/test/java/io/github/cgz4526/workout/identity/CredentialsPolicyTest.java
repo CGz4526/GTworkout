@@ -19,8 +19,8 @@ class CredentialsPolicyTest {
     }
 
     @Test void unicodeLengthCountsCodePointsAndRejectsBrokenEncoding() {
-        assertThatCode(() -> CredentialsPolicy.validatePassword("😀".repeat(8))).doesNotThrowAnyException();
-        assertThatThrownBy(() -> CredentialsPolicy.validatePassword("😀".repeat(7))).hasMessage("INVALID_PASSWORD");
+        assertThatCode(() -> CredentialsPolicy.validatePassword("😀".repeat(6))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> CredentialsPolicy.validatePassword("😀".repeat(5))).hasMessage("INVALID_PASSWORD");
         assertThatThrownBy(() -> CredentialsPolicy.validatePassword("password\uD800")).hasMessage("INVALID_PASSWORD");
         assertThatThrownBy(() -> CredentialsPolicy.validatePassword("password\uDC00")).hasMessage("INVALID_PASSWORD");
         assertThatThrownBy(() -> CredentialsPolicy.validatePassword("password\u0000")).hasMessage("INVALID_PASSWORD");
@@ -28,8 +28,8 @@ class CredentialsPolicyTest {
 
     @Test void validationDoesNotTrimPasswordOrExposeItsValue() {
         assertThatCode(() -> CredentialsPolicy.validatePassword(" aaaaaa ")).doesNotThrowAnyException();
-        assertThatThrownBy(() -> CredentialsPolicy.validatePassword("secret")).hasMessage("INVALID_PASSWORD")
-                .hasMessageNotContaining("secret");
+        assertThatThrownBy(() -> CredentialsPolicy.validatePassword("short")).hasMessage("INVALID_PASSWORD")
+                .hasMessageNotContaining("short");
         assertThatThrownBy(() -> CredentialsPolicy.validatePassword(null)).hasMessage("INVALID_PASSWORD");
     }
 }
