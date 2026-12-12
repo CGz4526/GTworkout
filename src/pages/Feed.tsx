@@ -22,16 +22,13 @@ import { toLocalDateKey } from '../lib/date'
 import { muscleAssetOf } from '../lib/muscleAsset'
 import SheetFrame from '../components/SheetFrame'
 import ConfirmDialog from '../components/ConfirmDialog'
+import UserAvatar from '../components/UserAvatar'
 
 const REACTION_EMOJIS = ['❤️', '💪', '🔥'] as const
 const MOOD_EMOJIS = ['🔥', '💪', '🥤', '🥗', '😴', '💕', '✨', '🫶'] as const
 
 function displayNameOf(author: Pick<FeedAuthor, 'username' | 'displayName'>) {
   return author.displayName?.trim() || author.username
-}
-
-function avatarCharOf(author: Pick<FeedAuthor, 'username' | 'displayName' | 'avatar'>) {
-  return author.avatar?.trim() || displayNameOf(author).slice(0, 1).toUpperCase()
 }
 
 function formatRelativeTime(iso: string): string {
@@ -284,7 +281,6 @@ export default function Feed() {
             {header.members.map(member => {
               const isMe = member.id === workspace.user?.id
               const name = displayNameOf(member)
-              const avatar = avatarCharOf(member)
               return (
                 <button
                   key={member.id}
@@ -298,9 +294,7 @@ export default function Feed() {
                   }`}
                 >
                   <div className="relative shrink-0">
-                    <span className="w-10 h-10 rounded-full bg-accent-soft text-accent-light font-semibold text-sm flex items-center justify-center">
-                      {avatar}
-                    </span>
+                    <UserAvatar avatar={member.avatar} name={name} sizeClass="w-10 h-10" textClass="text-sm" />
                     <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-surface-1 border border-border flex items-center justify-center text-xs shadow-xs">
                       {member.moodEmoji || (isMe ? '➕' : '💤')}
                     </span>
@@ -345,7 +339,6 @@ export default function Feed() {
           {posts.map(post => {
             const isMine = post.author.id === workspace.user?.id
             const authorName = displayNameOf(post.author)
-            const authorAvatar = avatarCharOf(post.author)
             const workout = post.workout
             const muscleImg = workout ? muscleAssetOf(null, workout.title) : null
             const commentsExpanded = commentOpenId === post.id || post.comments.length > 0
@@ -355,9 +348,7 @@ export default function Feed() {
                 {/* Post Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-full bg-accent-soft text-accent-light font-semibold text-sm flex items-center justify-center shrink-0">
-                      {authorAvatar}
-                    </span>
+                    <UserAvatar avatar={post.author.avatar} name={authorName} sizeClass="w-9 h-9" textClass="text-sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <strong className="text-sm font-semibold text-primary truncate">{authorName}</strong>

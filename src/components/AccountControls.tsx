@@ -6,8 +6,9 @@ import { accountDatabase } from '../data/accountTraining'
 import { syncResources } from '../data/accountResources'
 import { useWorkspace } from '../data/useWorkspace'
 import SheetFrame from './SheetFrame'
+import UserAvatar from './UserAvatar'
 
-const AVATAR_PRESETS = ['', '🏋️', '🏃', '🔥', '⚡', '💪', '🎯', '🌊', '🏔️']
+const AVATAR_PRESETS = ['', '/assets/avatar-bubu.jpg', '/assets/avatar-yier.jpg', '🏋️', '🏃', '🔥', '⚡', '💪', '🎯', '🌊', '🏔️']
 
 export default function AccountControls() {
   const { user, checking, syncing, pending, failed, message, refresh } = useWorkspace()
@@ -164,7 +165,6 @@ export default function AccountControls() {
   }
 
   const shownName = user?.displayName?.trim() || user?.username || ''
-  const shownAvatar = user?.avatar?.trim() || shownName.slice(0, 1).toUpperCase()
 
   return (
     <section className="spotlight-card p-4 space-y-3" aria-label="账号">
@@ -174,9 +174,7 @@ export default function AccountControls() {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-11 h-11 rounded-full bg-accent-soft text-accent-light font-semibold text-base flex items-center justify-center shrink-0">
-                {shownAvatar}
-              </span>
+              <UserAvatar avatar={user.avatar} name={shownName} sizeClass="w-11 h-11" textClass="text-base" />
               <div className="min-w-0">
                 <strong className="block text-sm font-semibold text-primary truncate">{shownName}</strong>
                 <small className="block text-xs text-muted truncate">
@@ -260,11 +258,15 @@ export default function AccountControls() {
                   key={item || 'default'}
                   type="button"
                   onClick={() => setAvatarDraft(item)}
-                  className={`w-10 h-10 rounded-full border text-base flex items-center justify-center transition ${
+                  className={`w-10 h-10 rounded-full border text-base flex items-center justify-center overflow-hidden transition ${
                     avatarDraft === item ? 'border-accent bg-accent-soft ring-1 ring-accent' : 'border-border bg-surface-0'
                   }`}
                 >
-                  {item || (user?.username.slice(0, 1).toUpperCase() ?? 'A')}
+                  {item.startsWith('/') ? (
+                    <img src={item} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    item || (user?.username.slice(0, 1).toUpperCase() ?? 'A')
+                  )}
                 </button>
               ))}
             </div>
