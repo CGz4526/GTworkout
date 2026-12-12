@@ -66,22 +66,17 @@ export default function AchievementWall({ sessions }: { sessions: WorkoutSession
               onClick={() => setActive(badge)}
               className={`rounded-2xl border p-2.5 flex flex-col items-center text-center gap-1.5 transition active:scale-[0.97] ${style.card}`}
             >
-              <div className="relative">
-                <div className={`w-15 h-15 rounded-2xl bg-white flex items-center justify-center overflow-hidden shadow-xs ring-2 ${style.ring}`}>
-                  <img
-                    src={badge.image}
-                    alt={badge.title}
-                    loading="lazy"
-                    className={`w-full h-full object-contain transition ${
-                      badge.unlocked ? 'scale-105' : 'grayscale opacity-35'
-                    }`}
-                  />
-                </div>
-                <span className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap leading-none shadow-xs ${style.pill}`}>
-                  {badge.tierLabel}
-                </span>
+              <div className={`w-15 h-15 rounded-2xl bg-white flex items-center justify-center overflow-hidden shadow-xs ring-2 ${style.ring}`}>
+                <img
+                  src={badge.image}
+                  alt={badge.title}
+                  loading="lazy"
+                  className={`w-full h-full object-contain transition ${
+                    badge.unlocked ? 'scale-105' : 'grayscale opacity-35'
+                  }`}
+                />
               </div>
-              <strong className="text-xs font-semibold text-primary leading-tight mt-1">{badge.title}</strong>
+              <strong className="text-xs font-semibold text-primary leading-tight">{badge.title}</strong>
               <div className="w-full pt-0.5 space-y-1">
                 <div className="h-1 w-full rounded-full bg-surface-2 overflow-hidden">
                   <div

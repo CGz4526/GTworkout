@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Sparkles } from 'lucide-react'
 import { BarChart3, History, Home, UserRound } from './AppIcon'
@@ -50,13 +51,16 @@ export default function BottomNav() {
 
   const shownUnread = user && group !== '/feed' ? unread : 0
 
-  return (
+  const dock = (
     <div className="pill-nav-dock">
       <ActiveMiniBar />
       <nav aria-label="主导航" className="glass-dock rounded-full p-1 grid grid-cols-5 h-13 items-center">
         {navItems.map(({ path, icon: Icon, label }) => {
           const active = group === path
           const hasDot = path === '/feed' && shownUnread > 0
+          const activeClass = path === '/feed'
+            ? 'bg-pink-500 dark:bg-pink-400 text-white dark:text-slate-950 font-semibold shadow-sm'
+            : 'bg-action text-on-action font-semibold shadow-sm'
           return (
             <button
               key={path}
@@ -68,7 +72,7 @@ export default function BottomNav() {
               aria-current={active ? 'page' : undefined}
               className={`relative h-10.5 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 text-[11px] sm:text-xs transition ${
                 active
-                  ? 'bg-action text-on-action font-semibold shadow-sm'
+                  ? activeClass
                   : 'text-muted hover:text-primary'
               }`}
             >
@@ -88,4 +92,6 @@ export default function BottomNav() {
       </nav>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(dock, document.body) : dock
 }

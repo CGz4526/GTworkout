@@ -90,6 +90,10 @@
 }
 
 @layer base {
+  html {
+    overscroll-behavior-y: none;
+  }
+
   body {
     margin: 0;
     -webkit-tap-highlight-color: transparent;
@@ -218,6 +222,12 @@
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+  isolation: isolate;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  will-change: transform;
 }
 
 .pill-nav-dock > * {
@@ -1164,6 +1174,89 @@ dialog.library-picker {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(13, 148, 136, 0.24);
+  box-shadow: var(--shadow-raised);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+}
+
+:root.dark .gt-rest-bar {
+  background: rgba(27, 34, 48, 0.92);
+  border-color: rgba(45, 212, 191, 0.28);
+}
+
+.rest-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 38;
+  max-width: 440px;
+  margin: 0 auto;
+  border-radius: 16px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(13, 148, 136, 0.24);
+  box-shadow: var(--shadow-raised);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+}
+
+:root.dark .rest-dock {
+  background: rgba(27, 34, 48, 0.92);
+  border-color: rgba(45, 212, 191, 0.28);
+}
+
+.rest-dock-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-secondary);
+}
+
+.rest-dock-main b {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-accent-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.rest-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rest-dock-actions button {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--color-surface-2);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rest-dock-actions button.is-accent {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.rest-dock-error {
+  width: 100%;
+  font-size: 11px;
+  color: #ef4444;
 }
 
 .gt-rest-time small {
