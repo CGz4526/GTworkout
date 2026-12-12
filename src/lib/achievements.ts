@@ -138,7 +138,6 @@ function buildTieredBadge(params: {
   const tier: BadgeTier = tierLevel === 0 ? 'locked' : TIER_DEFS[tierLevel - 1].tier
   const tierLabel = tierLevel === 0 ? '未解锁' : TIER_DEFS[tierLevel - 1].label
   const nextStep = tierLevel < tiers.length ? tiers[tierLevel] : null
-  const prevTarget = tierLevel > 0 ? tiers[tierLevel - 1].target : 0
   const valStr = formatNum(value, decimals)
 
   let progress = 1
@@ -146,8 +145,7 @@ function buildTieredBadge(params: {
   let remainingLabel = '已进化至最高铂金等级'
 
   if (nextStep) {
-    const span = Math.max(0.0001, nextStep.target - prevTarget)
-    progress = clamp01((value - prevTarget) / span)
+    progress = clamp01(nextStep.target > 0 ? value / nextStep.target : 0)
     progressLabel = `${valStr}/${nextStep.target} ${unit}`
     const diff = Math.max(0, nextStep.target - value)
     remainingLabel = `再累计 ${formatNum(diff, decimals)} ${unit}可进化为「${nextStep.label}」`

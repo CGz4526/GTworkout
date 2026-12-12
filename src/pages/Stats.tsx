@@ -76,6 +76,14 @@ export default function Stats() {
   const filteredSessions = useMemo(() => sessions.filter(session => new Date(session.date) >= cutoffDate), [sessions, cutoffDate])
   const strengthSessions = useMemo(() => filteredSessions.filter(session => sessionMarkerKind(session) === 'strength' && session.exercises.length > 0), [filteredSessions])
   const aerobicSessions = useMemo(() => filteredSessions.filter(session => sessionMarkerKind(session) === 'aerobic'), [filteredSessions])
+  const periodDurationSeconds = useMemo(
+    () => filteredSessions.reduce((sum, s) => (sessionMarkerKind(s) === 'rest' ? sum : sum + Math.max(0, s.duration || 0)), 0),
+    [filteredSessions],
+  )
+  const periodStrengthCount = useMemo(
+    () => filteredSessions.filter(s => sessionMarkerKind(s) === 'strength').length,
+    [filteredSessions],
+  )
 
   const calendarData = useMemo(() => {
     const { year, month } = calMonth
@@ -279,11 +287,19 @@ export default function Stats() {
               <div className="text-xs text-secondary mt-0.5">力训 {trend.strengthDays} · 有氧 {trend.aerobicDays}</div>
             </div>
             <div className="spotlight-card p-3.5">
-              <div className="text-xs text-muted">区间力量容量</div>
+              <div className="text-xs text-muted">区间训练时长</div>
               <div className="text-2xl font-semibold tabular-nums mt-1 text-accent-light">
-                {volumeData.total >= 1000 ? `${(volumeData.total / 1000).toFixed(1)}t` : `${Math.round(volumeData.total)}kg`}
+                {periodDurationSeconds >= 3600 ? (
+                  <>
+                    {(periodDurationSeconds / 3600).toFixed(1)} <span className="text-xs font-normal text-muted">小时</span>
+                  </>
+                ) : (
+                  <>
+                    {Math.round(periodDurationSeconds / 60)} <span className="text-xs font-normal text-muted">分钟</span>
+                  </>
+                )}
               </div>
-              <div className="text-xs text-secondary mt-0.5">{strengthSessions.length} 次力量 · {aerobicStats.total} 次有氧</div>
+              <div className="text-xs text-secondary mt-0.5">{periodStrengthCount} 次力量 · {aerobicStats.total} 次有氧</div>
             </div>
           </div>
 
