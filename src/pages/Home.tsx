@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Flame } from 'lucide-react'
+import type { WorkoutSession } from '../types'
 import { useWorkspace } from '../data/useWorkspace'
 import { startTraining } from '../data/startTraining'
 import { accountStorage } from '../data/accountTraining'
@@ -8,7 +9,8 @@ import { AEROBIC_TYPES } from '../lib/aerobic'
 import { MAX_WORKOUT_SECONDS } from '../lib/session'
 import { toLocalDateKey, localDateKeyOf } from '../lib/date'
 import { appVersion } from '../lib/appVersion'
-import { weekTraining } from '../lib/week'
+import { weekTraining, isRestSession } from '../lib/week'
+import { sessionMarkerKind } from '../lib/calendarDays'
 import { effectiveWarmupSets } from '../lib/templateWorkout'
 import { templateBodyPart } from '../lib/templateBodyPart'
 import { muscleAssetOf } from '../lib/muscleAsset'
@@ -18,6 +20,15 @@ import { Activity, Coffee, Dumbbell, Plus } from '../components/AppIcon'
 import StatusMark, { type StatusState } from '../components/StatusMark'
 import WeightSheet from '../components/WeightSheet'
 import SheetFrame from '../components/SheetFrame'
+
+const SHORT_GROUP_LABEL: Record<string, string> = {
+  胸: '胸',
+  背: '背',
+  肩: '肩',
+  腿: '腿',
+  手臂: '臂',
+  核心: '核',
+}
 
 const formatDuration = (seconds: number) => {
   const hours = Math.floor(seconds / 3600)
@@ -43,6 +54,74 @@ export default function Home() {
   const active = workspace.sessions.find(session => !session.finished)
   const activeId = active?.id
   const week = weekTraining(workspace.sessions)
+  const weekDayDetails = useMemo(() => {
+    const exerciseById = new Map(workspace.exercises.map(ex => [ex.id, ex]))
+    const from = week.days[0]?.key ?? ''
+    const to = week.days[6]?.key ?? ''
+    const map = new Map<string, {
+      partLabel: string | null
+      hasStrength: boolean
+      hasAerobic: boolean
+      primarySessionId: string
+      tooltip: string
+    }>()
+    const bucket = new Map<string, WorkoutSession[]>()
+    for (const s of workspace.sessions) {
+      if (!s.finished || isRestSession(s)) continue
+      const key = localDateKeyOf(s.date)
+      if (key < from || key > to) continue
+      const arr = bucket.get(key) ?? []
+      arr.push(s)
+      bucket.set(key, arr)
+    }
+    for (const [key, daySessions] of bucket.entries()) {
+      const counts = new Map<string, number>()
+      let hasStrength = false
+      let hasAerobic = false
+      const names: string[] = []
+      for (const s of daySessions) {
+        const kind = sessionMarkerKind(s)
+        if (kind === 'aerobic') {
+          hasAerobic = true
+          names.push(s.templateName?.trim() || '有氧')
+          continue
+        }
+        if (kind === 'strength') {
+          hasStrength = true
+          names.push(s.templateName?.trim() || '力量')
+          let matchedAny = false
+          for (const ex of s.exercises) {
+            const def = exerciseById.get(ex.exerciseId)
+            const g = normalizeMuscleGroup(def?.bodyPart, ex.exerciseName)
+            if (g) {
+              const weight = Math.max(1, ex.sets.filter(st => st.completed && !st.warmup).length)
+              counts.set(g, (counts.get(g) ?? 0) + weight)
+              matchedAny = true
+            }
+          }
+          if (!matchedAny) {
+            const fromTpl = normalizeMuscleGroup(null, s.templateName)
+            if (fromTpl) counts.set(fromTpl, (counts.get(fromTpl) ?? 0) + 1)
+          }
+        }
+      }
+      const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1])
+      let partLabel: string | null = null
+      if (hasStrength) {
+        partLabel = sorted.length > 0 ? (SHORT_GROUP_LABEL[sorted[0][0]] ?? sorted[0][0]) : '力'
+      } else if (hasAerobic) {
+        partLabel = '氧'
+      }
+      map.set(key, {
+        partLabel,
+        hasStrength,
+        hasAerobic,
+        primarySessionId: daySessions[0].id,
+        tooltip: names.join(' + '),
+      })
+    }
+    return map
+  }, [workspace.sessions, workspace.exercises, week.days])
   const achievements = useMemo(() => computeAchievements(workspace.sessions), [workspace.sessions])
   const recovery = useMemo(() => computeMuscleRecovery(workspace.sessions, workspace.exercises), [workspace.sessions, workspace.exercises])
   const weeklyGoal = 4
@@ -308,17 +387,52 @@ export default function Home() {
             {week.count > 0 ? `${week.count} 次 · ${formatDuration(week.duration)}` : '本周尚未开练'}
           </span>
         </div>
-        <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+        <div className="grid grid-cols-7 gap-1.5 text-center">
           {week.days.map(day => {
-            const activeTone = day.trained
-              ? 'bg-accent-soft border-accent/40 text-accent-light font-semibold'
+            const detail = weekDayDetails.get(day.key)
+            const isTrained = day.trained && Boolean(detail?.partLabel)
+            const isAerobicOnly = Boolean(detail && !detail.hasStrength && detail.hasAerobic)
+            const hasAerobicMark = Boolean(detail && detail.hasStrength && detail.hasAerobic)
+
+            const cellTone = isTrained
+              ? isAerobicOnly
+                ? 'bg-sky-500/12 border-sky-500/40 text-sky-600 dark:text-sky-300 font-semibold'
+                : 'bg-accent-soft border-accent/45 text-accent-light font-semibold'
               : day.today
                 ? 'bg-action text-on-action border-transparent font-semibold'
-                : 'bg-surface-0 border-transparent text-muted'
-            return (
-              <div key={day.key} className={`py-1.5 rounded-lg border ${activeTone}`}>
-                {day.label}
-              </div>
+                : 'bg-surface-0 border-border/50 text-muted'
+
+            const content = (
+              <>
+                <span className={`block text-[10px] leading-none mb-1 ${day.today ? 'text-accent-light font-semibold' : 'text-muted'}`}>
+                  {day.label}
+                </span>
+                <div
+                  className={`relative h-8 rounded-lg border flex items-center justify-center text-xs overflow-hidden transition ${cellTone}`}
+                  title={detail?.tooltip}
+                >
+                  {hasAerobicMark && (
+                    <span
+                      aria-label="含一次有氧"
+                      className="absolute top-0 left-0 w-0 h-0 border-t-[9px] border-t-sky-500 border-r-[9px] border-r-transparent"
+                    />
+                  )}
+                  <span>{isTrained ? detail!.partLabel : day.today ? '今' : '·'}</span>
+                </div>
+              </>
+            )
+
+            return isTrained && detail?.primarySessionId ? (
+              <Link
+                key={day.key}
+                to={`/session-detail/${detail.primarySessionId}`}
+                className="block active:scale-95 transition"
+                aria-label={`周${day.label} ${detail.tooltip}`}
+              >
+                {content}
+              </Link>
+            ) : (
+              <div key={day.key}>{content}</div>
             )
           })}
         </div>
