@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Dumbbell, Flame, HeartHandshake, ImagePlus, MessageCircle, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronRight, Dumbbell, Flame, HeartHandshake, ImagePlus, MessageCircle, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
 import {
   addFeedComment,
   createFeedPost,
@@ -8,6 +8,7 @@ import {
   deleteFeedPost,
   feedMediaUrl,
   getCoupleHeader,
+  getFeedWorkoutDetail,
   listFeedPosts,
   markFeedRead,
   toggleFeedReaction,
@@ -16,6 +17,7 @@ import {
   type CoupleHeader,
   type FeedAuthor,
   type FeedPost,
+  type FeedWorkoutDetail,
 } from '../api/feed'
 import { useWorkspace } from '../data/useWorkspace'
 import { toLocalDateKey } from '../lib/date'
@@ -81,6 +83,25 @@ export default function Feed() {
   const [sendingCommentFor, setSendingCommentFor] = useState<string | null>(null)
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [workoutDetail, setWorkoutDetail] = useState<FeedWorkoutDetail | null>(null)
+
+  const openWorkoutDetail = async (postId: string) => {
+    setDetailOpen(true)
+    setDetailLoading(true)
+    setDetailError('')
+    setWorkoutDetail(null)
+    try {
+      const data = await getFeedWorkoutDetail(postId)
+      setWorkoutDetail(data)
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : '训练详情加载失败')
+    } finally {
+      setDetailLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (!workspace.user) return
@@ -389,9 +410,13 @@ export default function Feed() {
                   )}
                 </div>
 
-                {/* Workout Summary Card */}
+                {/* Workout Summary Card (clickable to view read-only detail) */}
                 {post.kind === 'WORKOUT' && workout && (
-                  <div className="rounded-2xl border border-pink-400/25 bg-gradient-to-br from-pink-500/[0.07] via-surface-0 to-surface-0 p-3 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void openWorkoutDetail(post.id)}
+                    className="w-full text-left rounded-2xl border border-pink-400/25 bg-gradient-to-br from-pink-500/[0.07] via-surface-0 to-surface-0 p-3 flex items-center gap-3 active:scale-[0.99] transition hover:border-pink-400/50"
+                  >
                     {muscleImg ? (
                       <div className="w-12 h-12 rounded-xl bg-white ring-1 ring-pink-200/70 overflow-hidden shrink-0 flex items-center justify-center">
                         <img src={muscleImg} alt={workout.title} className="w-full h-full object-contain" loading="lazy" />
@@ -420,7 +445,8 @@ export default function Feed() {
                         )}
                       </div>
                     </div>
-                  </div>
+                    <ChevronRight size={16} className="text-muted shrink-0" />
+                  </button>
                 )}
 
                 {/* Manual Text Content */}
@@ -687,6 +713,85 @@ export default function Feed() {
         choices={[{ label: '删除', tone: 'danger' as const, onSelect: () => void confirmDeletePost() }]}
         onCancel={() => setDeletingPostId(null)}
       />
+
+      {/* Read-only Workout Detail Sheet */}
+      <SheetFrame
+        open={detailOpen}
+        title={workoutDetail ? `${displayNameOf(workoutDetail.author)} · ${workoutDetail.title}` : '训练详情'}
+        onClose={() => setDetailOpen(false)}
+      >
+        {detailLoading ? (
+          <p className="py-8 text-center text-xs text-muted">正在加载训练详情…</p>
+        ) : detailError ? (
+          <p role="alert" className="py-6 text-center text-xs text-red-500">{detailError}</p>
+        ) : workoutDetail ? (
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-surface-0 border border-border p-2.5">
+                <span className="block text-[11px] text-muted">时长</span>
+                <strong className="block text-sm font-semibold text-primary tabular-nums mt-0.5">
+                  {formatDuration(workoutDetail.durationSeconds)}
+                </strong>
+              </div>
+              <div className="rounded-xl bg-surface-0 border border-border p-2.5">
+                <span className="block text-[11px] text-muted">{workoutDetail.trainingType === 'AEROBIC' ? '距离' : '有效组'}</span>
+                <strong className="block text-sm font-semibold text-primary tabular-nums mt-0.5">
+                  {workoutDetail.trainingType === 'AEROBIC'
+                    ? (workoutDetail.distanceKm ? `${workoutDetail.distanceKm} km` : '—')
+                    : `${workoutDetail.workingSets} 组`}
+                </strong>
+              </div>
+              <div className="rounded-xl bg-surface-0 border border-border p-2.5">
+                <span className="block text-[11px] text-muted">总容量</span>
+                <strong className="block text-sm font-semibold text-accent-light tabular-nums mt-0.5">
+                  {workoutDetail.volumeKg >= 1000 ? `${(workoutDetail.volumeKg / 1000).toFixed(2)} t` : `${Math.round(workoutDetail.volumeKg)} kg`}
+                </strong>
+              </div>
+            </div>
+
+            {workoutDetail.exercises.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted">
+                {workoutDetail.trainingType === 'AEROBIC' ? '本次为有氧打卡记录' : '暂无动作明细'}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {workoutDetail.exercises.map((ex, idx) => (
+                  <div key={`${ex.name}-${idx}`} className="rounded-2xl bg-surface-0 border border-border p-3 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono text-muted">{String(idx + 1).padStart(2, '0')}</span>
+                      <strong className="text-sm font-semibold text-primary">{ex.name}</strong>
+                    </div>
+                    <div>
+                      {ex.sets.map((s, si) => {
+                        const workingIdx = ex.sets.slice(0, si + 1).filter(item => !item.warmup).length
+                        return (
+                          <div key={si} className="grid grid-cols-[64px_1fr_64px] items-center py-1.5 border-t border-border text-xs">
+                            <span className="text-secondary text-left whitespace-nowrap">
+                              {s.warmup ? '热身' : `正式 ${workingIdx}`}
+                            </span>
+                            <strong className="text-sm font-semibold text-primary text-center tabular-nums">
+                              {s.weightKg ?? '—'} kg × {s.reps ?? '—'}
+                            </strong>
+                            <span className="text-muted text-right whitespace-nowrap">
+                              {s.rpe ? `RPE ${s.rpe}` : s.completed ? '✓' : '未完成'}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {workoutDetail.notes && (
+              <div className="rounded-xl bg-surface-0 border border-border p-3 text-xs text-secondary whitespace-pre-wrap">
+                {workoutDetail.notes}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </SheetFrame>
     </div>
   )
 }

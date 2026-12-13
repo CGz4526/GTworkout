@@ -51,18 +51,29 @@ export function normalizeMuscleGroup(part: string | null | undefined, hint?: str
   return hint ? matchGroup(hint) : null
 }
 
-function sessionGroups(session: WorkoutSession, exerciseById: Map<string, Exercise>): Set<MuscleGroupKey> {
-  const found = new Set<MuscleGroupKey>()
+/** 低主肌群疲劳的辅助动作（如练腿日顺带做的山羊挺身）：仍归属原部位，但恢复周期按 12h 计，不拖垮背部主恢复度。 */
+const LIGHT_RECOVERY_EXERCISE_RE = /山羊挺身|罗马椅挺身|背屈伸/
+const LIGHT_RECOVERY_HOURS = 12
+
+function sessionGroupSpans(
+  session: WorkoutSession,
+  exerciseById: Map<string, Exercise>,
+  recoveryHoursMap: Record<MuscleGroupKey, number>,
+): Map<MuscleGroupKey, number> {
+  const spans = new Map<MuscleGroupKey, number>()
   for (const ex of session.exercises) {
     const def = exerciseById.get(ex.exerciseId)
     const g = normalizeMuscleGroup(def?.bodyPart, ex.exerciseName)
-    if (g) found.add(g)
+    if (!g) continue
+    const name = `${def?.name ?? ''} ${ex.exerciseName ?? ''}`
+    const exSpan = LIGHT_RECOVERY_EXERCISE_RE.test(name) ? LIGHT_RECOVERY_HOURS : recoveryHoursMap[g]
+    spans.set(g, Math.max(spans.get(g) ?? 0, exSpan))
   }
-  if (found.size === 0 && session.templateName) {
+  if (spans.size === 0 && session.templateName) {
     const g = normalizeMuscleGroup(null, session.templateName)
-    if (g) found.add(g)
+    if (g) spans.set(g, recoveryHoursMap[g])
   }
-  return found
+  return spans
 }
 
 export function computeMuscleRecovery(
@@ -82,12 +93,11 @@ export function computeMuscleRecovery(
     const hoursAgo = (nowMs - ts) / 3600000
     if (hoursAgo < 0) continue
 
-    const groups = sessionGroups(session, exerciseById)
-    for (const g of groups) {
-      if (lastHoursMap[g] === null || hoursAgo < lastHoursMap[g]!) {
+    const groupSpans = sessionGroupSpans(session, exerciseById, recoveryHoursMap)
+    for (const [g, span] of groupSpans.entries()) {
+      if (span >= recoveryHoursMap[g] && (lastHoursMap[g] === null || hoursAgo < lastHoursMap[g]!)) {
         lastHoursMap[g] = hoursAgo
       }
-      const span = recoveryHoursMap[g]
       if (hoursAgo < span) {
         const contribution = Math.max(0, 1 - hoursAgo / span)
         fatigueMap[g] = Math.min(1, fatigueMap[g] + contribution)

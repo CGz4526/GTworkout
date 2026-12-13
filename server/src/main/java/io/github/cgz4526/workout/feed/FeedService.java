@@ -76,6 +76,33 @@ public class FeedService {
             boolean trainedToday
     ) {}
 
+    public record WorkoutSetDetailView(
+            Double weightKg,
+            Integer reps,
+            boolean completed,
+            boolean warmup,
+            Double rpe
+    ) {}
+
+    public record WorkoutExerciseDetailView(
+            String name,
+            List<WorkoutSetDetailView> sets
+    ) {}
+
+    public record WorkoutDetailView(
+            String postId,
+            AuthorView author,
+            String title,
+            String trainingType,
+            String localDate,
+            int durationSeconds,
+            Double distanceKm,
+            double volumeKg,
+            int workingSets,
+            String notes,
+            List<WorkoutExerciseDetailView> exercises
+    ) {}
+
     public record CoupleHeaderView(
             String localDate,
             List<CoupleMemberView> members,
@@ -371,6 +398,50 @@ public class FeedService {
             throw new ApiFailure(422, "MOOD_TEXT_TOO_LONG");
         }
         db.upsertMood(day.toString(), userId, emoji, cleanText);
+    }
+
+    public WorkoutDetailView getWorkoutDetail(String postId) {
+        uuid(postId, "POST_NOT_FOUND");
+        var ref = db.findWorkoutPostRef(postId);
+        if (ref == null) throw new ApiFailure(404, "POST_NOT_FOUND");
+        var meta = db.findSessionMeta(ref.authorId(), ref.sessionId());
+        if (meta == null) throw new ApiFailure(404, "SESSION_NOT_FOUND");
+
+        var exRows = db.listSessionExercises(ref.authorId(), ref.sessionId());
+        var setRows = db.listSessionSets(ref.authorId(), ref.sessionId());
+        Map<String, List<WorkoutSetDetailView>> setsByEx = new HashMap<>();
+        double volumeKg = 0;
+        int workingSets = 0;
+        for (var s : setRows) {
+            setsByEx.computeIfAbsent(s.sessionExerciseId(), k -> new ArrayList<>())
+                    .add(new WorkoutSetDetailView(s.weightKg(), s.reps(), s.completed(), s.warmup(), s.rpe()));
+            if (s.completed() && !s.warmup()) {
+                workingSets++;
+                if (s.weightKg() != null && s.reps() != null && s.weightKg() > 0 && s.reps() > 0) {
+                    volumeKg += s.weightKg() * s.reps();
+                }
+            }
+        }
+        List<WorkoutExerciseDetailView> exercises = exRows.stream()
+                .map(ex -> new WorkoutExerciseDetailView(ex.exerciseName(), setsByEx.getOrDefault(ex.id(), List.of())))
+                .toList();
+        String title = meta.templateName();
+        if (title == null || title.isBlank()) {
+            title = "AEROBIC".equals(meta.type()) ? "有氧训练" : "自由训练";
+        }
+        return new WorkoutDetailView(
+                ref.id(),
+                new AuthorView(ref.authorId(), ref.authorUsername(), ref.authorDisplayName(), ref.authorAvatar()),
+                title,
+                meta.type(),
+                meta.localDate(),
+                meta.durationSeconds(),
+                meta.distanceKm(),
+                Math.round(volumeKg * 10.0) / 10.0,
+                workingSets,
+                meta.notes(),
+                exercises
+        );
     }
 
     public int unreadCount(String userId) {

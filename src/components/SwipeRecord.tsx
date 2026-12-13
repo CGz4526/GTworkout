@@ -5,7 +5,7 @@ import { historySwipeOffset, snapHistorySwipe } from '../lib/historySwipe'
 
 /**
  * 历史卡片左右滑：右滑露出左侧「继续训练」，左滑露出右侧「删除」；
- * 纵向滚动优先，松手吸附，不因滑到底直接误删。
+ * 拖拽时禁用 CSS transition 实现跟手 60/120fps 滑动，松手启用平滑回弹吸附。
  */
 export default function SwipeRecord({ label, onContinue, onDelete, children }: {
   label: string
@@ -14,6 +14,7 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
   children: ReactNode
 }) {
   const [offsetLeft, setOffsetLeft] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
   const start = useRef<{ x: number; y: number; offset: number } | null>(null)
   const dragging = useRef(false)
   const suppressClick = useRef(false)
@@ -33,9 +34,12 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
     const dx = event.clientX - origin.x
     const dy = event.clientY - origin.y
     if (!dragging.current && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) { start.current = null; return }
-    if (Math.abs(dx) < 8 && !dragging.current) return
-    dragging.current = true
-    event.currentTarget.setPointerCapture(event.pointerId)
+    if (Math.abs(dx) < 6 && !dragging.current) return
+    if (!dragging.current) {
+      dragging.current = true
+      setIsDragging(true)
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
     let next = historySwipeOffset(dx, 0, origin.offset)
     if ((next < 0 && !onDelete) || (next > 0 && !onContinue)) next = 0
     setOffset(next)
@@ -44,25 +48,41 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
   const up = () => {
     if (dragging.current) {
       suppressClick.current = true
+      setIsDragging(false)
       setOffset(snapHistorySwipe(offset.current))
     }
     start.current = null
     dragging.current = false
   }
 
+  const cancel = () => {
+    start.current = null
+    dragging.current = false
+    setIsDragging(false)
+    setOffset(0)
+  }
+
   const click = () => {
     if (offset.current !== 0) setOffset(0)
   }
 
-  const isOpen = offsetLeft !== 0
+  const leftProgress = Math.min(1, Math.max(0, offsetLeft / 80))
+  const rightProgress = Math.min(1, Math.max(0, -offsetLeft / 80))
 
   return (
-    <div className={`relative rounded-2xl ${isOpen ? 'overflow-hidden' : ''}`}>
-      {onContinue && offsetLeft > 0 && (
-        <div className="absolute left-0 inset-y-0 w-20 pr-1.5 flex items-stretch">
+    <div className="relative rounded-2xl overflow-hidden">
+      {onContinue && (
+        <div
+          className="absolute left-0 inset-y-0 w-20 pr-1.5 flex items-stretch"
+          style={{
+            opacity: leftProgress,
+            pointerEvents: leftProgress > 0.5 ? 'auto' : 'none',
+            transition: isDragging ? 'none' : 'opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+        >
           <button
             type="button"
-            tabIndex={0}
+            tabIndex={leftProgress > 0.5 ? 0 : -1}
             onClick={event => { event.stopPropagation(); setOffset(0); onContinue() }}
             aria-label="继续训练"
             className="w-full rounded-2xl bg-teal-600 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-semibold shadow-xs active:scale-95 transition"
@@ -73,11 +93,18 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
         </div>
       )}
 
-      {onDelete && offsetLeft < 0 && (
-        <div className="absolute right-0 inset-y-0 w-20 pl-1.5 flex items-stretch">
+      {onDelete && (
+        <div
+          className="absolute right-0 inset-y-0 w-20 pl-1.5 flex items-stretch"
+          style={{
+            opacity: rightProgress,
+            pointerEvents: rightProgress > 0.5 ? 'auto' : 'none',
+            transition: isDragging ? 'none' : 'opacity 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+        >
           <button
             type="button"
-            tabIndex={0}
+            tabIndex={rightProgress > 0.5 ? 0 : -1}
             onClick={event => { event.stopPropagation(); setOffset(0); onDelete() }}
             aria-label="删除记录"
             className="w-full rounded-2xl bg-red-500 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-semibold shadow-xs active:scale-95 transition"
@@ -89,15 +116,20 @@ export default function SwipeRecord({ label, onContinue, onDelete, children }: {
       )}
 
       <div
-        className="relative z-10 transition-transform duration-150 ease-out outline-none focus:outline-none"
+        className="relative z-10 outline-none focus:outline-none"
         role="group"
         aria-label={label}
         tabIndex={0}
-        style={{ transform: `translateX(${offsetLeft}px)`, touchAction: 'pan-y' }}
+        style={{
+          transform: `translate3d(${offsetLeft}px, 0, 0)`,
+          transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          willChange: isDragging ? 'transform' : 'auto',
+          touchAction: 'pan-y',
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => { start.current = null; dragging.current = false; setOffset(0) }}
+        onPointerCancel={cancel}
         onClick={click}
         onClickCapture={event => {
           if (suppressClick.current) {

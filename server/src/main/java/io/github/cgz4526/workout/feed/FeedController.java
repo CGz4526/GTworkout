@@ -56,6 +56,12 @@ public class FeedController {
         service.deletePost(userId, id);
     }
 
+    @GetMapping("/posts/{id}/workout-detail")
+    public FeedService.WorkoutDetailView getWorkoutDetail(Authentication auth, @PathVariable String id) {
+        identity.current(auth);
+        return service.getWorkoutDetail(id);
+    }
+
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, String> uploadMedia(Authentication auth, @RequestParam("file") MultipartFile file) throws IOException {

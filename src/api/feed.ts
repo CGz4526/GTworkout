@@ -60,6 +60,33 @@ export interface CoupleMember {
   trainedToday?: boolean
 }
 
+export interface FeedWorkoutSetDetail {
+  weightKg?: number | null
+  reps?: number | null
+  completed: boolean
+  warmup: boolean
+  rpe?: number | null
+}
+
+export interface FeedWorkoutExerciseDetail {
+  name: string
+  sets: FeedWorkoutSetDetail[]
+}
+
+export interface FeedWorkoutDetail {
+  postId: string
+  author: FeedAuthor
+  title: string
+  trainingType: string
+  localDate: string
+  durationSeconds: number
+  distanceKm?: number | null
+  volumeKg: number
+  workingSets: number
+  notes?: string | null
+  exercises: FeedWorkoutExerciseDetail[]
+}
+
 export interface CoupleHeader {
   localDate: string
   members: CoupleMember[]
@@ -156,4 +183,8 @@ export async function getFeedUnreadCount(): Promise<number> {
 
 export async function markFeedRead(): Promise<void> {
   await csrfCall('/feed/read', 'POST')
+}
+
+export async function getFeedWorkoutDetail(postId: string): Promise<FeedWorkoutDetail> {
+  return readCloudJson<FeedWorkoutDetail>(await cloudRequest(`/feed/posts/${encodeURIComponent(postId)}/workout-detail`))
 }

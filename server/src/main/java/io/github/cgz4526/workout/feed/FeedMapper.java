@@ -39,6 +39,37 @@ public interface FeedMapper {
 
     record ActivePostRow(String id, String authorId) {}
 
+    record WorkoutPostRefRow(
+            String id,
+            String authorId,
+            String authorUsername,
+            String authorDisplayName,
+            String authorAvatar,
+            String sessionId
+    ) {}
+
+    record SessionMetaRow(
+            String id,
+            String type,
+            String templateName,
+            String localDate,
+            int durationSeconds,
+            Double distanceKm,
+            String notes
+    ) {}
+
+    record SessionExerciseRow(String id, String exerciseName, int position) {}
+
+    record SessionSetRow(
+            String sessionExerciseId,
+            int position,
+            Double weightKg,
+            Integer reps,
+            boolean completed,
+            boolean warmup,
+            Double rpe
+    ) {}
+
     record CoupleMemberRow(
             String id,
             String username,
@@ -108,6 +139,64 @@ public interface FeedMapper {
 
     @Select("SELECT id::text AS id, author_id::text AS authorId FROM feed_post WHERE id = CAST(#{id} AS uuid) AND NOT deleted")
     ActivePostRow findActivePost(@Param("id") String id);
+
+    @Select("""
+        SELECT
+            p.id::text AS id,
+            p.author_id::text AS authorId,
+            u.normalized_username AS authorUsername,
+            u.display_name AS authorDisplayName,
+            u.avatar AS authorAvatar,
+            p.session_id::text AS sessionId
+        FROM feed_post p
+        JOIN app_user u ON u.id = p.author_id
+        WHERE p.id = CAST(#{id} AS uuid)
+          AND NOT p.deleted
+          AND p.kind = 'WORKOUT'
+          AND p.session_id IS NOT NULL
+        """)
+    WorkoutPostRefRow findWorkoutPostRef(@Param("id") String id);
+
+    @Select("""
+        SELECT
+            id::text AS id,
+            type AS type,
+            template_name AS templateName,
+            local_date::text AS localDate,
+            duration_seconds AS durationSeconds,
+            distance_km::double precision AS distanceKm,
+            notes AS notes
+        FROM live_session
+        WHERE user_id = CAST(#{userId} AS uuid)
+          AND id = CAST(#{sessionId} AS uuid)
+          AND NOT archived
+        """)
+    SessionMetaRow findSessionMeta(@Param("userId") String userId, @Param("sessionId") String sessionId);
+
+    @Select("""
+        SELECT id::text AS id, exercise_name AS exerciseName, position
+        FROM live_session_exercise
+        WHERE user_id = CAST(#{userId} AS uuid)
+          AND session_id = CAST(#{sessionId} AS uuid)
+        ORDER BY position ASC
+        """)
+    List<SessionExerciseRow> listSessionExercises(@Param("userId") String userId, @Param("sessionId") String sessionId);
+
+    @Select("""
+        SELECT
+            session_exercise_id::text AS sessionExerciseId,
+            position,
+            weight_kg::double precision AS weightKg,
+            reps,
+            completed,
+            warmup,
+            rpe::double precision AS rpe
+        FROM live_set
+        WHERE user_id = CAST(#{userId} AS uuid)
+          AND session_id = CAST(#{sessionId} AS uuid)
+        ORDER BY position ASC
+        """)
+    List<SessionSetRow> listSessionSets(@Param("userId") String userId, @Param("sessionId") String sessionId);
 
     @Update("UPDATE feed_post SET deleted = true WHERE id = CAST(#{id} AS uuid) AND author_id = CAST(#{authorId} AS uuid) AND NOT deleted")
     int softDeletePost(@Param("id") String id, @Param("authorId") String authorId);
