@@ -543,6 +543,29 @@ export default function Home() {
 
       {error && !choosing && !aerobicPick && <p role="alert" className="ui-notice text-red-400 text-xs">{error}</p>}
 
+      <footer className="pt-2 pb-1 text-center space-y-1 text-xs text-muted" aria-label="备案信息">
+        <div>
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-secondary transition"
+          >
+            京ICP备2026044533号-2
+          </a>
+        </div>
+        <div>
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-secondary transition"
+          >
+            https://beian.miit.gov.cn
+          </a>
+        </div>
+      </footer>
+
       <WeightSheet showRow={false} requestOpen={weightOpen} />
 
       <SheetFrame

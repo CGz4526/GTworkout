@@ -78,9 +78,16 @@ export default function Settings() {
 
       <footer className="pt-2 text-center space-y-1 text-xs text-muted">
         <span className="block">版本 {appVersion}</span>
-        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" className="hover:text-secondary">
-          京ICP备2026044533号-2
-        </a>
+        <div>
+          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" className="hover:text-secondary">
+            京ICP备2026044533号-2
+          </a>
+        </div>
+        <div>
+          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" className="hover:text-secondary">
+            https://beian.miit.gov.cn
+          </a>
+        </div>
       </footer>
     </div>
   )
