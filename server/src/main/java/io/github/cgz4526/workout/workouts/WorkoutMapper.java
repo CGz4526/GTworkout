@@ -38,6 +38,18 @@ public interface WorkoutMapper {
         WHERE user_id=CAST(#{user} AS uuid) AND id=CAST(#{id} AS uuid)
         """)
     void update(SessionWrite data);
+    @Update("""
+        UPDATE live_session
+        SET status='ACTIVE',
+            started_at=CAST(#{startedAt} AS timestamptz),
+            finished_at=NULL,
+            editor_device_id=CAST(#{device} AS uuid),
+            version=version+1,
+            document=CAST(#{document} AS jsonb),
+            updated_at=clock_timestamp()
+        WHERE user_id=CAST(#{user} AS uuid) AND id=CAST(#{id} AS uuid)
+        """)
+    void reopen(@Param("user") String user, @Param("id") String id, @Param("startedAt") String startedAt, @Param("device") String device, @Param("document") String document);
     record SessionWrite(String user,String id,String type,String status,String occurred,String day,int offset,String start,String finish,int duration,String name,String notes,String diet,String distance,String device,String document) {}
     @Select("SELECT session_id::text FROM live_session_exercise WHERE user_id=CAST(#{user} AS uuid) AND id=CAST(#{id} AS uuid)")
     String exerciseParent(@Param("user") String user,@Param("id") String id);

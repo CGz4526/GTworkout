@@ -1,6 +1,7 @@
 package io.github.cgz4526.workout.workouts;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import io.github.cgz4526.workout.feed.FeedService;
 import io.github.cgz4526.workout.shared.ApiFailure;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class WorkoutService {
@@ -42,6 +44,32 @@ public class WorkoutService {
     public JsonNode revise(String user, WorkoutInput.Validated input) {
         if(input.expectedVersion()==0||input.status()!=WorkoutInput.Status.COMPLETED) throw new ApiFailure(422,"INVALID_HISTORY_REVISION");
         return write(user,input,true);
+    }
+    @Transactional
+    public View reopen(String user, String id, String deviceId, long expectedVersion, String startedAt) {
+        requireEnabled(); uuid(id); uuid(deviceId);
+        if (expectedVersion < 1) throw new ApiFailure(422, "INVALID_REOPEN_INPUT");
+        Instant startInstant;
+        try { startInstant = Instant.parse(startedAt); }
+        catch (Exception ex) { throw new ApiFailure(422, "INVALID_REOPEN_INPUT"); }
+        lock(user);
+        var old = db.find(user, id);
+        if (old == null) throw new ApiFailure(404, "SESSION_NOT_FOUND");
+        if (old.archived()) throw new ApiFailure(409, "SESSION_ARCHIVED");
+        if ("REST".equals(old.type()) || "CANCELLED".equals(old.status())) throw new ApiFailure(409, "SESSION_NOT_EDITABLE");
+        String active = db.active(user);
+        if (active != null && !active.equals(id)) throw new ApiFailure(409, "ACTIVE_SESSION_EXISTS");
+        if ("ACTIVE".equals(old.status())) {
+            if (!deviceId.equals(old.editorDeviceId())) throw new ApiFailure(409, "EDITOR_DEVICE_MISMATCH");
+            return view(old);
+        }
+        if (old.version() != expectedVersion) throw new ApiFailure(409, "VERSION_CONFLICT");
+        ObjectNode doc = (ObjectNode) json.readTree(old.document());
+        doc.put("status", "ACTIVE");
+        doc.put("startedAt", startInstant.toString());
+        doc.putNull("finishedAt");
+        db.reopen(user, id, startInstant.toString(), deviceId, json.writeValueAsString(doc));
+        return view(db.find(user, id));
     }
     private JsonNode write(String user, WorkoutInput.Validated input, boolean history) {
         requireEnabled(); lock(user);

@@ -21,7 +21,13 @@ public class WorkoutController {
     private final tools.jackson.databind.json.JsonMapper json;
     public WorkoutController(WorkoutService service,IdentityService identity,WorkoutImportService imports,AccountResourceService resources,tools.jackson.databind.json.JsonMapper json,LibraryCleanupService cleanup) { this.service=service; this.identity=identity; this.imports=imports;this.resources=resources;this.json=json;this.cleanup=cleanup; }
     public record ArchiveRequest(long expectedVersion) {}
+    public record ReopenRequest(long expectedVersion, String deviceId, String startedAt) {}
     public record CleanupRequest(String fingerprint) {}
+    @PostMapping("/workout-sessions/{id}/reopen")
+    public WorkoutService.View reopenSession(Authentication auth,@RequestHeader("X-Expected-User") String expected,@PathVariable UUID id,@RequestBody ReopenRequest input){
+      if(input==null)throw new ApiFailure(422,"INVALID_REOPEN_INPUT");
+      return service.reopen(user(auth,expected),id.toString(),input.deviceId(),input.expectedVersion(),input.startedAt());
+    }
     @PostMapping("/workout-sessions/{id}/archive")
     public WorkoutService.View archiveSession(Authentication auth,@RequestHeader("X-Expected-User") String expected,@PathVariable UUID id,@RequestBody ArchiveRequest input){return cleanup.archiveSession(user(auth,expected),id.toString(),input.expectedVersion());}
     @PostMapping("/exercises/{id}/archive")

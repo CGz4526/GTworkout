@@ -22,7 +22,26 @@ function load(path, dependencies) {
 const types = load('src/types/index.ts', {})
 const rest = load('src/lib/rest.ts', { '../types': types })
 const dates = load('src/lib/date.ts', {})
-const data = load('src/data/accountTraining.ts', { dexie: { __esModule: true, default: Dexie }, '../lib/date': dates, '../lib/rest': rest })
+const setMod = load('src/lib/set.ts', { '../types': types })
+const sessions = load('src/lib/session.ts', { '../types': types, './set': setMod })
+const mockWorkouts = {
+  liveWrite: async (path, _method, body) => {
+    const match = /^\/workout-sessions\/([^/]+)\/reopen$/.exec(path)
+    if (!match) throw new Error(`Unexpected liveWrite ${path}`)
+    const id = decodeURIComponent(match[1])
+    const payload = JSON.parse(body)
+    const row = await mockWorkouts.lookup(id)
+    return {
+      session: { ...row.session, status: 'ACTIVE', startedAt: payload.startedAt, finishedAt: null },
+      version: payload.expectedVersion + 1,
+      editorDeviceId: payload.deviceId,
+      updatedAt: new Date().toISOString(),
+      archived: false,
+    }
+  },
+  lookup: async () => { throw new Error('mockWorkouts.lookup not configured') },
+}
+const data = load('src/data/accountTraining.ts', { dexie: { __esModule: true, default: Dexie }, '../lib/date': dates, '../lib/rest': rest, '../lib/session': sessions, '../api/workouts': mockWorkouts })
 const a = crypto.randomUUID(), b = crypto.randomUUID()
 const dbA = data.accountDatabase(a), dbB = data.accountDatabase(b)
 let peerDatabase, timerDatabase, peerTimerDatabase
@@ -145,7 +164,7 @@ try {
   await assert.rejects(data.createAccountSession(b, { ...makeSession(), finished: true, exercises: [{ exerciseId: crypto.randomUUID(), exerciseName: '合成动作', sets: [{ weight: -1, reps: 10, completed: true }] }] }), /重量/)
   assert.equal(await dbB.sessions.count(), beforeInvalid)
   pass('invalid completed entry rolls back local data and intent atomically, leaving the form editable')
-  const peerData = load('src/data/accountTraining.ts', { dexie: { __esModule: true, default: Dexie }, '../lib/date': dates, '../lib/rest': rest })
+  const peerData = load('src/data/accountTraining.ts', { dexie: { __esModule: true, default: Dexie }, '../lib/date': dates, '../lib/rest': rest, '../lib/session': sessions, '../api/workouts': mockWorkouts })
   peerDatabase = peerData.accountDatabase(a)
   assert.equal(await data.claimLocalEditor(a, blocked.id), true)
   assert.equal(await peerData.claimLocalEditor(a, blocked.id), false)
@@ -202,16 +221,26 @@ try {
   const copyAccount=crypto.randomUUID(), copyDb=data.accountDatabase(copyAccount)
   try {
     await data.cacheLive(copyAccount,{...ack(revision,4),session:data.toLive(original)})
-    const before=JSON.stringify(await copyDb.sessions.get(s.id))
-    const copyId=await data.resumeAccountSession(copyAccount,s.id)
-    assert.notEqual(copyId,s.id)
-    assert.equal(JSON.stringify(await copyDb.sessions.get(s.id)),before)
-    const copied=await copyDb.sessions.get(copyId)
-    assert.equal(copied.session.finished,false)
-    assert.equal(copied.session.duration,0)
-    assert.equal(await copyDb.outbox.where('resourceId').equals(copyId).count(),1)
-    await assert.rejects(data.resumeAccountSession(copyAccount,s.id))
-    pass('repeat training creates a new queued session and preserves the completed original; active duplication is blocked')
+    mockWorkouts.lookup = async id => {
+      const row = await copyDb.sessions.get(id)
+      return { session: data.toLive(row) }
+    }
+    const reopenedId=await data.resumeAccountSession(copyAccount,s.id)
+    assert.equal(reopenedId,s.id)
+    const reopened=await copyDb.sessions.get(s.id)
+    assert.equal(reopened.session.finished,false)
+    assert.equal(reopened.session.duration,245)
+    assert.ok(reopened.session.startTime > 0)
+    assert.equal(reopened.version,5)
+    assert.equal(reopened.state,'SYNCED')
+    // Calling resume again while already active is idempotent on the same session ID
+    assert.equal(await data.resumeAccountSession(copyAccount,s.id),s.id)
+    pass('resume reopens the exact session in place with preserved duration, version, and active state')
+    // Starting/reopening a second session while another is active is blocked
+    const otherId=crypto.randomUUID()
+    await data.cacheLive(copyAccount,{version:1,editorDeviceId:reopened.editorDeviceId,updatedAt:new Date().toISOString(),session:{id:otherId,type:'STRENGTH',status:'COMPLETED',occurredAt:'2026-10-17T02:00:00Z',localDate:'2026-10-17',utcOffsetMinutes:480,durationSeconds:300,exercises:[]}})
+    await assert.rejects(data.resumeAccountSession(copyAccount,otherId),/已有进行中的训练/)
+    pass('reopening another session while one is active is blocked')
   } finally { await copyDb.delete() }
   const historyAccount=crypto.randomUUID(), historyDb=data.accountDatabase(historyAccount)
   try {
@@ -220,20 +249,20 @@ try {
     await data.cacheLive(historyAccount,{version:1,editorDeviceId:crypto.randomUUID(),updatedAt:new Date().toISOString(),session:document})
     const before=await historyDb.sessions.get(historyId)
     const exercise=before.session.exercises[0]
-    const working=crypto.randomUUID(), warmup=crypto.randomUUID()
-    const result=await data.reviseAccountSession(historyAccount,historyId,before.version,before.revision,{exercises:[{...exercise,sets:[...exercise.sets,{id:working,completed:false,weight:35,reps:10},{id:warmup,completed:false,warmup:true,weight:10,reps:12}]}]})
-    assert.deepEqual(Array.from(result.session.exercises[0].sets,set=>set.completed),[true,false,true,true])
+    const explicitOpen=crypto.randomUUID(), implicitDone=crypto.randomUUID()
+    const result=await data.reviseAccountSession(historyAccount,historyId,before.version,before.revision,{exercises:[{...exercise,sets:[...exercise.sets,{id:explicitOpen,completed:false,weight:35,reps:10},{id:implicitDone,warmup:true,weight:10,reps:12}]}]})
+    assert.deepEqual(Array.from(result.session.exercises[0].sets,set=>set.completed),[true,false,false,true])
     const queued=await historyDb.outbox.where('resourceId').equals(historyId).first()
-    assert.deepEqual(Array.from(JSON.parse(queued.body).session.exercises[0].sets,set=>set.completed),[true,false,true,true])
+    assert.deepEqual(Array.from(JSON.parse(queued.body).session.exercises[0].sets,set=>set.completed),[true,false,false,true])
     await data.acknowledge(historyAccount,queued,ack(queued,2))
     await data.cacheLive(historyAccount,ack(queued,2))
     assert.equal((await historyDb.sessions.get(historyId)).state,'SYNCED')
-    assert.deepEqual(Array.from((await historyDb.sessions.get(historyId)).session.exercises[0].sets,set=>set.completed),[true,false,true,true])
+    assert.deepEqual(Array.from((await historyDb.sessions.get(historyId)).session.exercises[0].sets,set=>set.completed),[true,false,false,true])
     const ongoing=makeSession()
     ongoing.exercises=[{exerciseId:crypto.randomUUID(),exerciseName:'合成进行中动作',sets:[{completed:false,reps:12}]}]
     await data.createAccountSession(historyAccount,ongoing)
     assert.equal((await historyDb.sessions.get(ongoing.id)).session.exercises[0].sets[0].completed,false)
-    pass('new history working/warmup sets default to completed through save, acknowledgement and refresh; existing flags and active workout remain unchanged')
+    pass('new history sets respect explicit completed state while defaulting omitted state to completed')
   } finally { await historyDb.delete() }
   console.log(`Training sync: ${checks} checks passed`)
 } finally {

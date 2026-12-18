@@ -1,8 +1,9 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Exercise, ExerciseRecord, WorkoutSession, WorkoutTemplate } from '../types'
-import type { LiveSession, LiveView } from '../api/workouts'
+import { liveWrite, type LiveSession, type LiveView } from '../api/workouts'
 import { localDateKeyOf, toLocalDateKey, localNoonOf } from '../lib/date'
 import { clampRestSeconds } from '../lib/rest'
+import { MAX_WORKOUT_SECONDS } from '../lib/session'
 import type { WeightOrigins } from '../lib/workoutEntry'
 
 export type SyncState = 'PENDING' | 'SYNCING' | 'SYNCED' | 'AUTH_REQUIRED' | 'CONFLICT' | 'FAILED'
@@ -167,7 +168,9 @@ export async function reviseAccountSession(account: string, id: string, expected
     // Existing unfinished sets must remain unfinished, and active-workout writes use a separate path.
     const existingSets = new Set(row.session.exercises.flatMap(exercise => exercise.sets.map(set => set.id)))
     const revised = ensureRecordIds(patch.exercises ?? row.session.exercises).map(exercise => ({...exercise,
-      sets: exercise.sets.map(set => existingSets.has(set.id) ? set : {...set,completed:true}),
+      sets: exercise.sets.map(set => existingSets.has(set.id)
+        ? set
+        : {...set,completed:typeof set.completed==='boolean'?set.completed:true}),
     }))
     row.session = { ...row.session, ...patch, id: row.id, finished: true, exercises: revised }
     row.localDate = localDateKeyOf(row.session.date)
@@ -195,22 +198,53 @@ export async function patchAccountSession(account: string, id: string, patch: Pa
   })
 }
 
-/** Start a new training session from history; the completed source remains unchanged. */
+/** Reopen a completed training session in place so time, exercises, sets, and completion states continue seamlessly. */
 export async function resumeAccountSession(account: string, id: string): Promise<string> {
-  const database = accountDatabase(account)
-  return database.transaction('rw',database.sessions,database.outbox,database.meta,async () => {
+  const database = accountDatabase(account), device = await deviceId(database)
+  const snapshot = await database.transaction('r', database.sessions, async () => {
+    const active = await database.sessions.filter(r => !r.cancelled && !r.archived && !r.session.finished && r.id !== id).first()
+    if (active) throw new Error('已有进行中的训练，请先在首页结束当前训练')
     const row = await database.sessions.get(id)
-    if (!row || row.cancelled || !row.session.finished || row.state !== 'SYNCED') throw new Error('请等待原记录同步完成后再开始新训练')
-    if (toLive(row).type === 'REST') throw new Error('休息日不能作为训练动作模板')
-    const nextId = crypto.randomUUID(), now = Date.now()
-    const source = row.session
-    await createAccountSession(account,{
-      id:nextId,date:new Date(now).toISOString(),startTime:now,duration:0,finished:false,
-      trainingType:toLive(row).type,templateName:source.templateName,aerobic:source.aerobic,
-      exercises:source.exercises.map(ex => ({...ex,id:crypto.randomUUID(),sets:ex.sets.map(set => ({...set,id:crypto.randomUUID(),completed:false,rpe:undefined}))})),
-    })
-    return nextId
+    if (!row || row.cancelled || row.archived) throw new Error('未找到这条训练')
+    if (toLive(row).type === 'REST') throw new Error('休息日无法继续训练')
+    if (!row.session.finished) return { alreadyActive: true as const, row }
+    if (row.state !== 'SYNCED' || row.version < 1) throw new Error('请等待原记录同步完成后再继续训练')
+    return { alreadyActive: false as const, row }
   })
+  if (snapshot.alreadyActive) return id
+  const { row } = snapshot
+  const savedSeconds = Math.max(0, Math.floor(row.session.duration || 0))
+  const resumeSeconds = Math.min(savedSeconds, Math.max(0, MAX_WORKOUT_SECONDS - 60))
+  const startedAt = new Date(Date.now() - resumeSeconds * 1000).toISOString()
+  const view = await liveWrite<LiveView>(
+    `/workout-sessions/${encodeURIComponent(id)}/reopen`,
+    'POST',
+    JSON.stringify({ expectedVersion: row.version, deviceId: device, startedAt }),
+    account,
+  )
+  await database.transaction('rw', database.sessions, database.outbox, async () => {
+    for (const intent of await database.outbox.where('resourceId').equals(id).toArray()) {
+      await database.outbox.delete(intent.id)
+    }
+    const existing = await database.sessions.get(id)
+    await database.sessions.put({
+      id: view.session.id,
+      session: fromLive(view),
+      version: view.version,
+      revision: (existing?.revision ?? row.revision) + 1,
+      state: 'SYNCED',
+      archived: view.archived,
+      cancelled: false,
+      editorDeviceId: view.editorDeviceId,
+      localDate: view.session.localDate,
+      offset: view.session.utcOffsetMinutes,
+      type: view.session.type,
+      historyRevision: false,
+      updatedAt: view.updatedAt,
+      error: undefined,
+    })
+  })
+  return id
 }
 export async function acknowledge(account: string, intent: Intent, view: LiveView): Promise<void> {
   const database = accountDatabase(account)
