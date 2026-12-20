@@ -191,7 +191,24 @@ export async function patchAccountSession(account: string, id: string, patch: Pa
     const key = `editor:${id}`, editor = leaseValue((await database.meta.get(key))?.value)
     if (editor && editor.owner !== editorTab) throw new Error('其他标签页已接管编辑，请重新进入训练读取最新内容')
     if (!editor) await database.meta.put({ key, value: JSON.stringify({ owner: editorTab, until: Date.now() + 20000 }) })
-    row.session = { ...row.session, ...patch, exercises: ensureRecordIds(patch.exercises ?? row.session.exercises) }
+    let nextStartTime = patch.startTime ?? row.session.startTime
+    const origKey = `original-start:${id}`
+    if (patch.finished) {
+      const savedOrig = (await database.meta.get(origKey))?.value
+      if (savedOrig) {
+        const parsed = Number(savedOrig)
+        if (Number.isFinite(parsed) && parsed > 0) nextStartTime = parsed
+        await database.meta.delete(origKey)
+      }
+    } else if (cancel) {
+      await database.meta.delete(origKey)
+    }
+    row.session = {
+      ...row.session,
+      ...patch,
+      ...(nextStartTime !== undefined ? { startTime: nextStartTime } : {}),
+      exercises: ensureRecordIds(patch.exercises ?? row.session.exercises),
+    }
     row.cancelled = cancel; row.revision++; row.state = row.state === 'AUTH_REQUIRED' ? 'AUTH_REQUIRED' : 'PENDING'; row.error = undefined
     // Never create CANCELLED: if creation is pending, first resolve it, then cancel with returned version.
     await database.sessions.put(row); await queue(database, row)
@@ -216,12 +233,25 @@ export async function resumeAccountSession(account: string, id: string): Promise
   const savedSeconds = Math.max(0, Math.floor(row.session.duration || 0))
   const resumeSeconds = Math.min(savedSeconds, Math.max(0, MAX_WORKOUT_SECONDS - 60))
   const startedAt = new Date(Date.now() - resumeSeconds * 1000).toISOString()
-  const view = await liveWrite<LiveView>(
-    `/workout-sessions/${encodeURIComponent(id)}/reopen`,
-    'POST',
-    JSON.stringify({ expectedVersion: row.version, deviceId: device, startedAt }),
-    account,
-  )
+  // Preserve the very first start time so finishing after a resume never shifts the recorded workout time window.
+  const origKey = `original-start:${id}`
+  const existingOrig = (await database.meta.get(origKey))?.value
+  const firstStartMs = row.session.startTime ?? Date.parse(row.session.date)
+  if (!existingOrig && Number.isFinite(firstStartMs) && firstStartMs > 0) {
+    await database.meta.put({ key: origKey, value: String(firstStartMs) })
+  }
+  let view: LiveView
+  try {
+    view = await liveWrite<LiveView>(
+      `/workout-sessions/${encodeURIComponent(id)}/reopen`,
+      'POST',
+      JSON.stringify({ expectedVersion: row.version, deviceId: device, startedAt }),
+      account,
+    )
+  } catch (err) {
+    if (!existingOrig) await database.meta.delete(origKey).catch(() => {})
+    throw err
+  }
   await database.transaction('rw', database.sessions, database.outbox, async () => {
     for (const intent of await database.outbox.where('resourceId').equals(id).toArray()) {
       await database.outbox.delete(intent.id)

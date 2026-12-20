@@ -73,7 +73,15 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
       read: async () => { const value = await accountDatabase(account).sessions.get(sessionId); return value ? snapshot(value) : undefined },
       write: async (base,value) => {
         if (!value.date) throw new Error('日期无效，修改尚未保存')
-        const patch = {...value.session,date:value.date === localInput(value.session.date) ? value.session.date : new Date(value.date).toISOString()}
+        const baseDate = localInput(value.session.startTime ? new Date(value.session.startTime).toISOString() : value.session.date)
+        const dateChanged = value.date !== baseDate
+        const nextDateIso = dateChanged ? new Date(value.date).toISOString() : value.session.date
+        const nextStartTime = dateChanged ? Date.parse(nextDateIso) : value.session.startTime
+        const patch = {
+          ...value.session,
+          date: nextDateIso,
+          ...(nextStartTime !== undefined ? { startTime: nextStartTime } : {}),
+        }
         const saved = await reviseAccountSession(account,sessionId,base.version,base.revision,patch)
         void syncTraining(account).catch(() => { if (alive.current) setMessage('已保存到本机，联网后自动同步') })
         return snapshot(saved)
@@ -85,7 +93,7 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
         if (error) setMessage(error.message)
       },
     })
-    const next = structuredClone(restore?.session ?? session), nextDate = restore?.date ?? localInput(session.date)
+    const next = structuredClone(restore?.session ?? session), nextDate = restore?.date ?? localInput(session.startTime ? new Date(session.startTime).toISOString() : session.date)
     draftRef.current = next; dateRef.current = nextDate
     setDraft(next); setDate(nextDate); setMessage(''); setSaveState('idle')
     if (restore) queueChange(next,nextDate)
@@ -153,7 +161,7 @@ function SessionEditor({ sessionId, session, row, workspace }: { sessionId: stri
           <span className="px-2.5 py-0.5 rounded-md bg-accent-soft text-accent-light text-xs font-medium">{rest?'休息':current.aerobic?'有氧':'力量'}</span>
           {draft && saveLabel && <span role="status" aria-live="polite" className={`text-xs ${saveState === 'error' ? 'text-red-400' : 'text-secondary'}`}>{saveLabel}</span>}
         </div>
-        {draft ? <div className="space-y-3"><FormField label="训练名称"><input aria-label="训练名称" maxLength={100} className="ui-input mt-1" value={current.templateName ?? ''} onChange={e=>change({templateName:e.target.value})} /></FormField><FormField label="日期与时间"><input type="datetime-local" required className="ui-input mt-1" value={date} onChange={e=>{setDate(e.target.value); queueChange(draftRef.current ?? current,e.target.value)}} /></FormField></div> : <><div><h1 className="text-xl font-semibold">{current.templateName || '训练记录'}</h1><p className="mt-1 text-xs text-muted">{new Date(current.date).toLocaleString('zh-CN')}</p></div></>}
+        {draft ? <div className="space-y-3"><FormField label="训练名称"><input aria-label="训练名称" maxLength={100} className="ui-input mt-1" value={current.templateName ?? ''} onChange={e=>change({templateName:e.target.value})} /></FormField><FormField label="日期与时间"><input type="datetime-local" required className="ui-input mt-1" value={date} onChange={e=>{setDate(e.target.value); queueChange(draftRef.current ?? current,e.target.value)}} /></FormField></div> : <><div><h1 className="text-xl font-semibold">{current.templateName || '训练记录'}</h1><p className="mt-1 text-xs text-muted">{(() => { const ms = !rest && current.startTime ? current.startTime : Date.parse(current.date); if (!Number.isFinite(ms)) return new Date(current.date).toLocaleString('zh-CN'); const d = new Date(ms); if (rest) return d.toLocaleDateString('zh-CN'); const end = new Date(ms + (current.duration ?? 0) * 1000); const fmt = (t: Date) => t.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); return `${d.toLocaleDateString('zh-CN')} · ${fmt(d)}–${fmt(end)}` })()}</p></div></>}
         {!draft && current.finished && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="ui-secondary min-h-9 px-3.5 text-xs" disabled={!row || row.version<1 || row.state!=='SYNCED'} onClick={()=>beginEdit()}><Pencil size={14}/> 编辑记录</button>

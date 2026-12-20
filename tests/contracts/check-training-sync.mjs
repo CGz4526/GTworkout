@@ -225,6 +225,7 @@ try {
       const row = await copyDb.sessions.get(id)
       return { session: data.toLive(row) }
     }
+    const originalStart = original.session.startTime
     const reopenedId=await data.resumeAccountSession(copyAccount,s.id)
     assert.equal(reopenedId,s.id)
     const reopened=await copyDb.sessions.get(s.id)
@@ -241,6 +242,13 @@ try {
     await data.cacheLive(copyAccount,{version:1,editorDeviceId:reopened.editorDeviceId,updatedAt:new Date().toISOString(),session:{id:otherId,type:'STRENGTH',status:'COMPLETED',occurredAt:'2026-10-17T02:00:00Z',localDate:'2026-10-17',utcOffsetMinutes:480,durationSeconds:300,exercises:[]}})
     await assert.rejects(data.resumeAccountSession(copyAccount,otherId),/已有进行中的训练/)
     pass('reopening another session while one is active is blocked')
+    // Finishing the resumed workout restores the very first recorded start time
+    await data.patchAccountSession(copyAccount,s.id,{finished:true,duration:420})
+    const refinished=await copyDb.sessions.get(s.id)
+    assert.equal(refinished.session.startTime,originalStart)
+    assert.equal(refinished.session.duration,420)
+    assert.equal(await copyDb.meta.get(`original-start:${s.id}`),undefined)
+    pass('finishing a resumed session restores the original first start time')
   } finally { await copyDb.delete() }
   const historyAccount=crypto.randomUUID(), historyDb=data.accountDatabase(historyAccount)
   try {
