@@ -1,5 +1,12 @@
 # Workout 项目协作规范
 
+## 2026-12-20 多机发布与共驻服务器架构入口（必读）
+
+- 生产发布指南与双机独立 SSH 密钥配置教程统一见 **`infra/DEPLOY_GUIDE.md`**（不含任何密钥或密码）。
+- 一键发布脚本：**`infra/deploy-release.ps1`**（支持 `-Version`、`-WithServer`、`-KeyPath`、`-DryRun`，若新电脑无本地基线会自动从服务器激活版本拉取非涉密脚手架）。
+- 宿主机 `nginx` 现统一占用 `0.0.0.0:80/443`，同时托管 `gtworkout.top`（反代至 `https://127.0.0.1:8443`）与独立记账项目 `money.gtworkout.top`（`suishouji.service`，`http://127.0.0.1:3001`）。**严禁**给 `start-server.sh` / `upgrade-server.sh` 传 `--publish`，**严禁**改动 `money.gtworkout.top` 与 `suishouji.service`。
+- HTTPS 续期已切换为宿主机 Nginx `webroot`（`/var/www/html`）+ `infra/renew-server-tls.sh deploy` 热重载，无 `pre`/`post` 停容器钩子。
+
 ## 2026-11-01 手机切页卡顿修复
 
 本批按用户反馈修正既有动效缺陷，不重设计页面：`useWorkspace.ts` 将只读 liveQuery 提升到 AccountProvider 共享，结果携带账号标识防止跨账号复用；不改缓存 schema、写入或同步。`motion.ts` 等待工作区就绪，仅对可见且尺寸受限的内容块入场，保持导航和 sticky 页头稳定。验证沿用合成环境，证据放 `.cache/ui-review/` 唯一批次。生产发布仍单独确认，本批尚未授权上线。
