@@ -47,8 +47,9 @@ function compressAvatarToDataUrl(file: File): Promise<string> {
 
 export default function AccountControls() {
   const { user, checking, syncing, pending, failed, message, refresh } = useWorkspace()
-  const [username, setUsername] = useState('')
+  const [username, setUsername] = useState('cangyue')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [repairNotice, setRepairNotice] = useState('')
@@ -306,14 +307,58 @@ export default function AccountControls() {
           {message && <p className="text-xs text-secondary">{message}</p>}
         </div>
       ) : (
-        <form className="space-y-3" onSubmit={event => void submit(event)}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-primary">登录账号</h2>
-            <span className="text-xs text-muted">登录后云同步</span>
+        <form className="space-y-4 p-1 sm:p-2" onSubmit={event => void submit(event)}>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-bold tracking-tight text-primary">欢迎回来</h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-accent-soft text-accent-light text-[11px] font-semibold">四应用统一账号</span>
+            </div>
+            <p className="text-xs text-muted">登录后自动云同步训练、模板与体重，同域应用免密互通。</p>
           </div>
-          <FormField label="账号"><input aria-label="账号" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} placeholder="账号" required className="ui-input mt-1" /></FormField>
-          <FormField label="密码"><input aria-label="密码" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="密码" required className="ui-input mt-1" /></FormField>
-          <button className="ui-primary w-full" disabled={busy}>{busy ? '登录中…' : '登录'}</button>
+          <div className="space-y-3.5">
+            <FormField label="用户名">
+              <input
+                aria-label="账号"
+                autoComplete="username"
+                value={username}
+                onChange={event => setUsername(event.target.value)}
+                placeholder="输入用户名（如 cangyue）"
+                required
+                className="ui-input mt-1.5 h-12 text-base"
+              />
+            </FormField>
+            <FormField label="密码">
+              <div className="relative mt-1.5">
+                <input
+                  aria-label="密码"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  placeholder="输入统一账号密码"
+                  required
+                  className="ui-input h-12 pr-14 text-base"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(v => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-xs font-medium text-muted hover:text-primary hover:bg-surface-2 transition"
+                >
+                  {showPassword ? '隐藏' : '显示'}
+                </button>
+              </div>
+            </FormField>
+          </div>
+          <button className="ui-primary w-full h-12 text-sm font-semibold" disabled={busy}>
+            {busy ? '登录中…' : '登录进入训练空间'}
+          </button>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {['🌌 总控台', '🏋️ 健身', '🪙 随手记', '⚡ 念记'].map(label => (
+              <span key={label} className="px-2.5 py-1 rounded-full bg-surface-0 border border-border text-[11px] text-secondary">
+                {label}
+              </span>
+            ))}
+          </div>
         </form>
       )}
       {!user && message && <p role="status" className="text-xs text-secondary">{message}</p>}
