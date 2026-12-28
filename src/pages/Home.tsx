@@ -295,6 +295,8 @@ export default function Home() {
         <p className="ui-notice text-xs" role="status">{workspace.message}</p>
       )}
 
+      <div className="space-y-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:space-y-0 lg:items-start">
+      <div className="space-y-5 lg:col-span-5">
       {/* Hero Command Card */}
       <section className="spotlight-card p-4 space-y-3.5" aria-label="快速开练">
         <div className="flex items-center justify-between gap-3">
@@ -439,7 +441,8 @@ export default function Home() {
       </section>
 
       {/* Templates 2-col Bento */}
-      <section className="space-y-2.5" aria-label="我的模板">
+      </div>
+      <section className="space-y-2.5 lg:col-span-7" aria-label="我的模板">
         <div className="flex items-center justify-between text-xs px-0.5">
           <h2 className="text-sm font-semibold text-primary">我的模板</h2>
           <Link to="/templates" className="text-secondary hover:text-primary">全部模板 ›</Link>
@@ -448,7 +451,7 @@ export default function Home() {
         {workspace.loading ? (
           <div className="spotlight-card p-4 text-xs text-muted">读取模板…</div>
         ) : personal.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-3">
             {personal.map(template => {
               const sets = template.items.reduce((sum, item) => sum + (item.defaultSets || 0), 0)
               const warmups = template.items.reduce((sum, item) => sum + effectiveWarmupSets(item), 0)
@@ -509,7 +512,7 @@ export default function Home() {
       </section>
 
       {/* Aerobic & Quick Actions */}
-      <section className="space-y-2" aria-label="有氧与快捷记录">
+      <section className="space-y-2 lg:col-span-12" aria-label="有氧与快捷记录">
         <div className="flex items-center justify-between text-xs px-0.5">
           <h2 className="text-sm font-semibold text-primary">有氧与快捷</h2>
           <Link to="/add-session" className="text-secondary hover:text-primary inline-flex items-center gap-0.5">
@@ -542,6 +545,7 @@ export default function Home() {
       </section>
 
       {error && !choosing && !aerobicPick && <p role="alert" className="ui-notice text-red-400 text-xs">{error}</p>}
+      </div>
 
       <footer className="pt-2 pb-1 text-center space-y-1 text-xs text-muted" aria-label="备案信息">
         <div>

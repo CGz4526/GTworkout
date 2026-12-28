@@ -303,11 +303,11 @@ export default function Stats() {
             </div>
           </div>
 
-          {/* 3D Achievement Badges */}
-          <AchievementWall sessions={sessions} />
-
-          {/* 72h Muscle Recovery */}
-          <MuscleRecoveryCard sessions={sessions} exercises={allExercises} />
+          {/* 3D Achievement Badges & 72h Muscle Recovery (2-col on PC) */}
+          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 lg:items-start">
+            <AchievementWall sessions={sessions} />
+            <MuscleRecoveryCard sessions={sessions} exercises={allExercises} />
+          </div>
 
           {/* Heatmap Bitmap */}
           <section className="spotlight-card p-4 space-y-3" aria-labelledby="trend-map-title">
@@ -335,6 +335,8 @@ export default function Stats() {
             )}
           </section>
 
+          {/* Calendar & Weight Trend (2-col on PC) */}
+          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 lg:items-start">
           {/* Interactive Calendar */}
           <section className="spotlight-card p-4 space-y-3" aria-labelledby="calendar-title">
             <div className="flex items-center justify-between gap-2">
@@ -464,6 +466,7 @@ export default function Stats() {
             ) : <p className="text-xs text-muted">这个范围还没有体重记录。</p>}
             <WeightSheet showRow={false} requestOpen={weightOpen} />
           </section>
+          </div>
 
           {/* 6-Week Frequency */}
           <section className="spotlight-card p-4 space-y-3" aria-labelledby="frequency-title">

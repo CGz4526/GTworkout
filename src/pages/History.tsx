@@ -225,6 +225,7 @@ export default function History() {
           {groups.map(([key, items]) => (
             <section key={key} className="space-y-1.5" aria-label={dayHeading(key)}>
               <h2 className="text-xs text-muted px-0.5 pt-1">{dayHeading(key)}</h2>
+              <div className="space-y-1.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
               {items.map(session => (
                 <SwipeRecord
                   key={session.id}
@@ -241,6 +242,7 @@ export default function History() {
                   />
                 </SwipeRecord>
               ))}
+              </div>
             </section>
           ))}
         </div>

@@ -1,6 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FormField } from './FormControls'
-import { changePassword, login, logout, updateProfile } from '../api/cloud'
+import {
+  changePassword,
+  fetchUnifiedProfile,
+  login,
+  logout,
+  syncUnifiedPassword,
+  syncUnifiedProfile,
+  updateProfile,
+  uploadUnifiedAvatar,
+} from '../api/cloud'
 import { retryTraining } from '../sync/trainingSync'
 import { accountDatabase } from '../data/accountTraining'
 import { syncResources } from '../data/accountResources'
@@ -9,6 +18,32 @@ import SheetFrame from './SheetFrame'
 import UserAvatar from './UserAvatar'
 
 const AVATAR_PRESETS = ['', '/assets/avatar-bubu.jpg', '/assets/avatar-yier.jpg', '🏋️', '🏃', '🔥', '⚡', '💪', '🎯', '🌊', '🏔️']
+
+function compressAvatarToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('无法解析该图片'))
+      img.onload = () => {
+        const size = 256
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { reject(new Error('浏览器不支持头像裁剪')); return }
+        const minSide = Math.min(img.width, img.height)
+        const sx = Math.floor((img.width - minSide) / 2)
+        const sy = Math.floor((img.height - minSide) / 2)
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size)
+        resolve(canvas.toDataURL('image/jpeg', 0.86))
+      }
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+  })
+}
 
 export default function AccountControls() {
   const { user, checking, syncing, pending, failed, message, refresh } = useWorkspace()
@@ -21,7 +56,21 @@ export default function AccountControls() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [displayNameDraft, setDisplayNameDraft] = useState('')
   const [avatarDraft, setAvatarDraft] = useState('')
+  const [bioDraft, setBioDraft] = useState('')
+  const [unifiedBio, setUnifiedBio] = useState('')
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [profileError, setProfileError] = useState('')
+
+  const isUnifiedUser = user?.username?.trim().toLowerCase() === 'cangyue'
+
+  useEffect(() => {
+    if (!isUnifiedUser) return
+    let cancelled = false
+    void fetchUnifiedProfile().then(p => {
+      if (!cancelled && p?.bio) setUnifiedBio(p.bio)
+    })
+    return () => { cancelled = true }
+  }, [isUnifiedUser])
 
   const [pwdOpen, setPwdOpen] = useState(false)
   const [curPwd, setCurPwd] = useState('')
@@ -129,12 +178,30 @@ export default function AccountControls() {
     }
   }
 
+  async function handleAvatarUpload(file: File | undefined) {
+    if (!file || !user || uploadingAvatar) return
+    setUploadingAvatar(true); setProfileError('')
+    try {
+      const dataUrl = await compressAvatarToDataUrl(file)
+      const url = await uploadUnifiedAvatar(dataUrl)
+      setAvatarDraft(url)
+    } catch (failure) {
+      setProfileError(failure instanceof Error ? failure.message : '头像上传失败')
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
   async function saveProfile(event: React.FormEvent) {
     event.preventDefault()
     if (!user || busy) return
     setBusy(true); setProfileError('')
     try {
       await updateProfile(displayNameDraft, avatarDraft)
+      if (isUnifiedUser) {
+        await syncUnifiedProfile(user.username, displayNameDraft, avatarDraft, bioDraft)
+        setUnifiedBio(bioDraft.trim())
+      }
       await refresh()
       setProfileOpen(false)
     } catch (failure) {
@@ -154,8 +221,11 @@ export default function AccountControls() {
     setBusy(true); setPwdError(''); setPwdSuccess('')
     try {
       await changePassword(curPwd, newPwd)
+      if (isUnifiedUser) {
+        await syncUnifiedPassword(user.username, curPwd, newPwd)
+      }
       setCurPwd(''); setNewPwd(''); setConfirmPwd('')
-      setPwdSuccess('密码已更新')
+      setPwdSuccess(isUnifiedUser ? '密码已更新并同步至四应用' : '密码已更新')
       setTimeout(() => setPwdOpen(false), 700)
     } catch (failure) {
       setPwdError(failure instanceof Error ? failure.message : '密码修改失败，请检查原密码')
@@ -201,6 +271,7 @@ export default function AccountControls() {
               onClick={() => {
                 setDisplayNameDraft(user.displayName ?? '')
                 setAvatarDraft(user.avatar ?? '')
+                setBioDraft(unifiedBio)
                 setProfileError('')
                 setProfileOpen(true)
               }}
@@ -251,7 +322,7 @@ export default function AccountControls() {
       <SheetFrame open={profileOpen} title="编辑账号资料" onClose={() => { if (!busy) setProfileOpen(false) }}>
         <form className="space-y-4" onSubmit={event => void saveProfile(event)}>
           <div>
-            <span className="text-xs text-secondary block mb-2">选择头像</span>
+            <span className="text-xs text-secondary block mb-2">选择或上传头像</span>
             <div className="flex flex-wrap gap-2">
               {AVATAR_PRESETS.map(item => (
                 <button
@@ -270,6 +341,25 @@ export default function AccountControls() {
                 </button>
               ))}
             </div>
+            {isUnifiedUser && (
+              <div className="mt-2.5 flex items-center gap-2.5">
+                <label className="ui-secondary min-h-8 px-3 text-xs cursor-pointer">
+                  {uploadingAvatar ? '上传中…' : '📷 上传本地照片'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    disabled={uploadingAvatar}
+                    onChange={e => {
+                      const f = e.target.files?.[0]
+                      e.target.value = ''
+                      void handleAvatarUpload(f)
+                    }}
+                  />
+                </label>
+                <span className="text-[11px] text-muted">自动裁剪并同步至四应用</span>
+              </div>
+            )}
           </div>
           <FormField label="显示昵称">
             <input
@@ -281,10 +371,22 @@ export default function AccountControls() {
               className="ui-input mt-1"
             />
           </FormField>
+          {isUnifiedUser && (
+            <FormField label="个性签名（跨应用同步）">
+              <input
+                aria-label="个性签名"
+                maxLength={80}
+                value={bioDraft}
+                onChange={e => setBioDraft(e.target.value)}
+                placeholder="保持节奏，认真生活"
+                className="ui-input mt-1"
+              />
+            </FormField>
+          )}
           {profileError && <p role="alert" className="text-xs text-red-500">{profileError}</p>}
           <div className="sheet-actions">
             <button type="button" className="ui-secondary" disabled={busy} onClick={() => setProfileOpen(false)}>取消</button>
-            <button type="submit" className="ui-primary" disabled={busy}>{busy ? '保存中…' : '保存资料'}</button>
+            <button type="submit" className="ui-primary" disabled={busy || uploadingAvatar}>{busy ? '保存中…' : '保存资料'}</button>
           </div>
         </form>
       </SheetFrame>

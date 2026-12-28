@@ -1,6 +1,69 @@
 import { cloudSessionTicket, invalidateCloudSession, isCloudSessionCurrent } from './cloudSession'
 
 export interface CloudUser { id: string; username: string; displayName?: string | null; avatar?: string | null }
+
+const UNIFIED_USER = 'cangyue'
+
+function unifiedOrigin(): string | null {
+  if (typeof window === 'undefined' || !window.location?.hostname) return null
+  const host = window.location.hostname.toLowerCase()
+  if (host === 'gtworkout.top' || host.endsWith('.gtworkout.top')) {
+    return 'https://home.gtworkout.top'
+  }
+  return null
+}
+
+async function unifiedCall(path: string, init: RequestInit = {}): Promise<Response | null> {
+  const origin = unifiedOrigin()
+  if (!origin) return null
+  try {
+    return await fetch(`${origin}${path}`, {
+      ...init,
+      credentials: 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function fetchUnifiedProfile(): Promise<{ displayName?: string; avatar?: string; bio?: string } | null> {
+  const res = await unifiedCall('/api/account/me')
+  if (!res || !res.ok) return null
+  const data = await res.json().catch(() => null)
+  return data && data.authenticated && data.user ? data.user : null
+}
+
+export async function syncUnifiedProfile(username: string, displayName: string, avatar: string, bio?: string): Promise<void> {
+  if (username.trim().toLowerCase() !== UNIFIED_USER) return
+  await unifiedCall('/api/account/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName, avatar, ...(bio !== undefined ? { bio } : {}), skipWorkoutSync: true }),
+  })
+}
+
+export async function uploadUnifiedAvatar(dataUrl: string): Promise<string> {
+  const res = await unifiedCall('/api/account/avatar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl, skipWorkoutSync: true }),
+  })
+  if (!res) throw new Error('请在正式域名下上传自定义头像')
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401) throw new Error('跨应用会话未建立，请重新登录一次后再上传头像')
+  if (!res.ok || !data.avatar) throw new Error(data.error || '头像上传失败')
+  return String(data.avatar)
+}
+
+export async function syncUnifiedPassword(username: string, currentPassword: string, newPassword: string): Promise<void> {
+  if (username.trim().toLowerCase() !== UNIFIED_USER) return
+  await unifiedCall('/api/account/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword, newPassword, skipWorkoutSync: true }),
+  })
+}
 export interface BackupMetadata {
   id: string; createdAt: string; sizeBytes: number; sha256: string; formatVersion: number
   timezone: string; exerciseCount: number; templateCount: number; sessionCount: number; weightCount: number
@@ -111,6 +174,13 @@ export async function login(username: string, password: string): Promise<CloudUs
   await write('/auth/login', new URLSearchParams({ username, password }), 'application/x-www-form-urlencoded')
   const user = await currentUser()
   if (!user) throw new Error('登录状态未建立，请重试')
+  if (user.username.trim().toLowerCase() === UNIFIED_USER) {
+    void unifiedCall('/api/account/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user.username, password }),
+    })
+  }
   invalidateCloudSession('ACCOUNT_CHANGED')
   return user
 }
@@ -118,6 +188,7 @@ export async function logout(): Promise<void> {
   // 非浏览器环境（契约测试、SSR）里没有 localStorage，这里不能直接取值
   const account = typeof localStorage === 'undefined' ? null : localStorage.getItem('workout-account-training-id')
   if (account) { try { await (await import('./restPush')).disableRestPush(account) } catch { /* Server session invalidation also fences pending delivery. */ } }
+  void unifiedCall('/api/account/logout', { method: 'POST' })
   await write('/auth/logout'); invalidateCloudSession('SIGNED_OUT') }
 export async function updateProfile(displayName: string, avatar: string): Promise<CloudUser> {
   const csrf = await readCloudJson<{ token: string; headerName: string }>(await call('/auth/csrf'))
