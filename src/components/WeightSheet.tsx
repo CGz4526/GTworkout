@@ -124,7 +124,7 @@ export default function WeightSheet({ showRow = true, requestOpen = 0 }: { showR
           max={today}
           disabled={busy}
           onChange={event => changeDate(event.target.value)}
-          className="ui-input mt-1"
+          className="ui-input"
         />
       </FormField>
       <FormField label="体重 / kg">
@@ -139,7 +139,7 @@ export default function WeightSheet({ showRow = true, requestOpen = 0 }: { showR
           value={value}
           disabled={busy}
           onChange={event => setValue(event.target.value)}
-          className="ui-input mt-1 text-2xl tabular-nums"
+          className="ui-input text-2xl tabular-nums"
           placeholder="输入体重"
         />
       </FormField>

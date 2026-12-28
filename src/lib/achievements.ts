@@ -30,6 +30,7 @@ export interface AchievementItem {
   remainingLabel: string
   progress: number // 0..1 toward next tier
   progressLabel: string
+  detailNote?: string
   tiers: TierStep[]
 }
 
@@ -121,8 +122,9 @@ function buildTieredBadge(params: {
   value: number
   decimals?: number
   thresholds: [number, number, number, number]
+  detailNote?: string
 }): AchievementItem {
-  const { id, title, subtitle, image, unit, value, decimals = 0, thresholds } = params
+  const { id, title, subtitle, image, unit, value, decimals = 0, thresholds, detailNote } = params
   const tiers: TierStep[] = TIER_DEFS.map((def, i) => ({
     tier: def.tier,
     label: def.label,
@@ -168,6 +170,7 @@ function buildTieredBadge(params: {
     remainingLabel,
     progress,
     progressLabel,
+    detailNote,
     tiers,
   }
 }
@@ -208,6 +211,9 @@ export function computeAchievements(sessions: WorkoutSession[], now = new Date()
       unit: '周',
       value: bestStreakWeeks,
       thresholds: [2, 4, 12, 26],
+      detailNote: currentStreakWeeks < bestStreakWeeks
+        ? `历史最长 ${bestStreakWeeks} 周 · 当前连续 ${currentStreakWeeks} 周（再连续 ${bestStreakWeeks - currentStreakWeeks + 1} 周刷新纪录）`
+        : `当前连续 ${currentStreakWeeks} 周，正在保持个人最长纪录`,
     }),
     buildTieredBadge({
       id: 'volume-total',

@@ -324,11 +324,11 @@ export default function AccountControls() {
                 onChange={event => setUsername(event.target.value)}
                 placeholder="输入用户名（如 cangyue）"
                 required
-                className="ui-input mt-1.5 h-12 text-base"
+                className="ui-input h-12 text-base"
               />
             </FormField>
             <FormField label="密码">
-              <div className="relative mt-1.5">
+              <div className="relative">
                 <input
                   aria-label="密码"
                   type={showPassword ? 'text' : 'password'}
@@ -387,8 +387,8 @@ export default function AccountControls() {
               ))}
             </div>
             {isUnifiedUser && (
-              <div className="mt-2.5 flex items-center gap-2.5">
-                <label className="ui-secondary min-h-8 px-3 text-xs cursor-pointer">
+              <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                <label className="ui-secondary min-h-9 px-3 text-xs cursor-pointer shrink-0">
                   {uploadingAvatar ? '上传中…' : '📷 上传本地照片'}
                   <input
                     type="file"
@@ -413,7 +413,7 @@ export default function AccountControls() {
               value={displayNameDraft}
               onChange={e => setDisplayNameDraft(e.target.value)}
               placeholder={user?.username ?? '输入昵称'}
-              className="ui-input mt-1"
+              className="ui-input"
             />
           </FormField>
           {isUnifiedUser && (
@@ -424,12 +424,12 @@ export default function AccountControls() {
                 value={bioDraft}
                 onChange={e => setBioDraft(e.target.value)}
                 placeholder="保持节奏，认真生活"
-                className="ui-input mt-1"
+                className="ui-input"
               />
             </FormField>
           )}
           {profileError && <p role="alert" className="text-xs text-red-500">{profileError}</p>}
-          <div className="sheet-actions">
+          <div className="sheet-actions pt-1">
             <button type="button" className="ui-secondary" disabled={busy} onClick={() => setProfileOpen(false)}>取消</button>
             <button type="submit" className="ui-primary" disabled={busy || uploadingAvatar}>{busy ? '保存中…' : '保存资料'}</button>
           </div>
@@ -437,10 +437,10 @@ export default function AccountControls() {
       </SheetFrame>
 
       <SheetFrame open={pwdOpen} title="修改密码" onClose={() => { if (!busy) setPwdOpen(false) }}>
-        <form className="space-y-3" onSubmit={event => void savePassword(event)}>
-          <FormField label="当前密码"><input type="password" required autoComplete="current-password" value={curPwd} onChange={e => setCurPwd(e.target.value)} className="ui-input mt-1" /></FormField>
-          <FormField label="新密码（至少 6 位）"><input type="password" required minLength={6} autoComplete="new-password" value={newPwd} onChange={e => setNewPwd(e.target.value)} className="ui-input mt-1" /></FormField>
-          <FormField label="确认新密码"><input type="password" required minLength={6} autoComplete="new-password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)} className="ui-input mt-1" /></FormField>
+        <form className="space-y-4" onSubmit={event => void savePassword(event)}>
+          <FormField label="当前密码"><input type="password" required autoComplete="current-password" value={curPwd} onChange={e => setCurPwd(e.target.value)} className="ui-input" /></FormField>
+          <FormField label="新密码（至少 6 位）"><input type="password" required minLength={6} autoComplete="new-password" value={newPwd} onChange={e => setNewPwd(e.target.value)} className="ui-input" /></FormField>
+          <FormField label="确认新密码"><input type="password" required minLength={6} autoComplete="new-password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)} className="ui-input" /></FormField>
           {pwdError && <p role="alert" className="text-xs text-red-500">{pwdError}</p>}
           {pwdSuccess && <p role="status" className="text-xs text-accent-light">{pwdSuccess}</p>}
           <div className="sheet-actions pt-1">

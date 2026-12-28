@@ -185,7 +185,7 @@ export default function Templates() {
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); void saveName() }}>
           <p className="text-xs text-secondary">下一步选择动作，设置工作组、次数和热身组。</p>
           <FormField label="名称">
-            <input data-motion-autofocus required maxLength={100} className="ui-input mt-2" placeholder="例如：胸部训练日" value={editor?.name ?? ''} onChange={event => setEditor(previous => previous ? { ...previous, name: event.target.value } : previous)} />
+            <input data-motion-autofocus required maxLength={100} className="ui-input" placeholder="例如：胸部训练日" value={editor?.name ?? ''} onChange={event => setEditor(previous => previous ? { ...previous, name: event.target.value } : previous)} />
           </FormField>
           {message && <p role="alert" className="text-xs text-red-400">{message}</p>}
           <div className="sheet-actions">

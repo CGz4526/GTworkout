@@ -255,8 +255,8 @@ export default function History() {
         </div>
       }>
         <div className="space-y-3">
-          <FormField label="开始日期"><input aria-label="历史开始日期" type="date" value={fromDraft} max={today} onChange={event => setFromDraft(event.target.value)} className="ui-input mt-1" /></FormField>
-          <FormField label="结束日期"><input aria-label="历史结束日期" type="date" value={toDraft} max={today} onChange={event => setToDraft(event.target.value)} className="ui-input mt-1" /></FormField>
+          <FormField label="开始日期"><input aria-label="历史开始日期" type="date" value={fromDraft} max={today} onChange={event => setFromDraft(event.target.value)} className="ui-input" /></FormField>
+          <FormField label="结束日期"><input aria-label="历史结束日期" type="date" value={toDraft} max={today} onChange={event => setToDraft(event.target.value)} className="ui-input" /></FormField>
           {filterError && <p role="alert" className="text-xs text-red-400">{filterError}</p>}
         </div>
       </SheetFrame>

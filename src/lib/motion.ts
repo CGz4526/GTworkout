@@ -51,37 +51,88 @@ export function lockPageScroll() {
 }
 
 /**
- * 让底层浮层跟着软键盘缩高。
+ * 让底层浮层与页内表单跟着软键盘缩高/抬升。
  *
- * iOS 弹软键盘时只缩 *可见* 的视口，`position: fixed` 元素仍按布局视口定位：底部面板会被
- * 键盘整块盖住，用户看不到「数字下面的那条横线」和完成按钮。这里把可见视口高度写成
- * `--app-viewport-height`，浮层据此改高度，底部就贴着键盘上沿了。
- *
- * 只在「真的有键盘」时生效：宽视口高度比布局视口矮 120px 以上才算键盘。
+ * iOS 弹软键盘时只缩 *可见* 的视口，`position: fixed` 元素与 `<dialog>` 仍按布局视口定位：
+ * 底部面板会被键盘盖住，用户看不到输入中的文字和完成按钮。
+ * 这里同时维护 `--app-viewport-height`、`--app-kb-offset` 与 `has-soft-keyboard`，
+ * 并在输入框聚焦后将其滚动到可视区域中央。
  */
 export function useKeyboardViewport() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const viewport = window.visualViewport
-    if (!viewport) return
-    root.style.setProperty('--app-viewport-height', `${Math.round(viewport.height)}px`)
+    const timers: number[] = []
+    const clearTimers = () => {
+      while (timers.length) window.clearTimeout(timers.pop())
+    }
+    const isTextControl = (node: EventTarget | null): node is HTMLElement => {
+      if (!(node instanceof HTMLElement)) return false
+      if (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT') return true
+      if (node.tagName === 'INPUT') {
+        const type = (node as HTMLInputElement).type.toLowerCase()
+        return !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'range', 'color', 'hidden'].includes(type)
+      }
+      return node.isContentEditable
+    }
+    const revealFocused = () => {
+      if (window.innerWidth >= 768) return
+      const active = document.activeElement
+      if (!isTextControl(active)) return
+      try {
+        active.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      } catch {
+        active.scrollIntoView(false)
+      }
+    }
     let frame = 0
     const sync = () => {
+      if (!viewport) return
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const shrunk = window.innerHeight - viewport.height > 120
+        const layoutH = window.innerHeight || root.clientHeight || 0
+        const shrunk = layoutH - viewport.height > 80
+        const kbOffset = Math.max(0, Math.round(layoutH - viewport.height - viewport.offsetTop))
         root.style.setProperty('--app-viewport-height', `${Math.round(viewport.height)}px`)
+        root.style.setProperty('--app-kb-offset', `${shrunk ? kbOffset : 0}px`)
         root.classList.toggle('has-soft-keyboard', shrunk)
       })
     }
-    sync()
-    viewport.addEventListener('resize', sync)
-    viewport.addEventListener('scroll', sync)
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isTextControl(event.target)) return
+      clearTimers()
+      sync()
+      timers.push(
+        window.setTimeout(() => { sync(); revealFocused() }, 110),
+        window.setTimeout(() => { sync(); revealFocused() }, 300),
+        window.setTimeout(() => { sync(); revealFocused() }, 480),
+      )
+    }
+    const onFocusOut = () => {
+      clearTimers()
+      timers.push(
+        window.setTimeout(sync, 120),
+        window.setTimeout(sync, 320),
+      )
+    }
+    if (viewport) {
+      root.style.setProperty('--app-viewport-height', `${Math.round(viewport.height)}px`)
+      root.style.setProperty('--app-kb-offset', '0px')
+      sync()
+      viewport.addEventListener('resize', sync)
+      viewport.addEventListener('scroll', sync)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('focusout', onFocusOut)
     return () => {
+      clearTimers()
       cancelAnimationFrame(frame)
-      viewport.removeEventListener('resize', sync)
-      viewport.removeEventListener('scroll', sync)
+      viewport?.removeEventListener('resize', sync)
+      viewport?.removeEventListener('scroll', sync)
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('focusout', onFocusOut)
       root.classList.remove('has-soft-keyboard')
+      root.style.setProperty('--app-kb-offset', '0px')
     }
   }, [])
 }

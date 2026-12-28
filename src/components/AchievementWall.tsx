@@ -48,7 +48,9 @@ export default function AchievementWall({ sessions }: { sessions: WorkoutSession
           <h2 id="achievements-title" className="text-sm font-semibold text-primary">荣誉徽章</h2>
           <p className="text-xs text-muted">
             已进化 {summary.totalTierLevels}/{summary.maxTierLevels} 阶
-            {summary.currentStreakWeeks > 0 ? ` · 已连续 ${summary.currentStreakWeeks} 周开练` : ''}
+            {summary.currentStreakWeeks > 0
+              ? ` · 当前连续 ${summary.currentStreakWeeks} 周${summary.bestStreakWeeks > summary.currentStreakWeeks ? `（最长 ${summary.bestStreakWeeks} 周）` : ''}`
+              : ''}
           </p>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-accent-soft text-accent-light text-xs font-semibold tabular-nums">
@@ -117,6 +119,7 @@ export default function AchievementWall({ sessions }: { sessions: WorkoutSession
                 </div>
                 <p className="text-xs text-secondary">{active.subtitle} · 当前 <b className="text-primary tabular-nums">{active.valueLabel}</b></p>
                 <p className="text-xs text-accent-light font-medium">{active.remainingLabel}</p>
+                {active.detailNote && <p className="text-[11px] text-muted leading-relaxed pt-0.5">{active.detailNote}</p>}
               </div>
             </div>
 

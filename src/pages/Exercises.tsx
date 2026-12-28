@@ -162,8 +162,8 @@ export default function Exercises() {
 
       <SheetFrame open={open} title={editingId ? '动作详情与编辑' : '新增动作'} onClose={() => { if (!busy) setOpen(false) }}>
         <form className="space-y-4" onSubmit={save}>
-          <FormField label="动作名称"><input data-motion-autofocus aria-label="动作名称" required maxLength={100} value={name} onChange={event => setName(event.target.value)} disabled={busy} className="ui-input mt-2" /></FormField>
-          <FormField label="身体部位"><select aria-label="动作身体部位" value={formPart} onChange={event => setFormPart(event.target.value)} disabled={busy} className="ui-input mt-2">{[...new Set([...BODY_PARTS, formPart])].map(item => <option key={item} value={item}>{item}</option>)}</select></FormField>
+          <FormField label="动作名称"><input aria-label="动作名称" required maxLength={100} value={name} onChange={event => setName(event.target.value)} disabled={busy} className="ui-input" /></FormField>
+          <FormField label="身体部位"><select aria-label="动作身体部位" value={formPart} onChange={event => setFormPart(event.target.value)} disabled={busy} className="ui-input">{[...new Set([...BODY_PARTS, formPart])].map(item => <option key={item} value={item}>{item}</option>)}</select></FormField>
           <RestField value={rest} overridden onChange={setRest} />
           {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
           <div className="sheet-actions">

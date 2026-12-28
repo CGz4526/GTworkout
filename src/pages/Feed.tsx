@@ -545,13 +545,13 @@ export default function Feed() {
                         value={commentDrafts[post.id] ?? ''}
                         onChange={e => setCommentDrafts(prev => ({ ...prev, [post.id]: e.target.value }))}
                         placeholder="写一句鼓励或评论…"
-                        className="flex-1 h-8 px-2.5 rounded-lg bg-surface-1 border border-border text-xs text-primary outline-none focus:border-accent"
+                        className="flex-1 h-10 md:h-8 px-3 md:px-2.5 rounded-lg bg-surface-1 border border-border text-[16px] md:text-xs text-primary outline-none focus:border-accent"
                       />
                       <button
                         type="submit"
                         disabled={sendingCommentFor === post.id || !(commentDrafts[post.id] ?? '').trim()}
                         aria-label="发送评论"
-                        className="h-8 w-8 rounded-lg bg-action text-on-action inline-flex items-center justify-center disabled:opacity-35 shrink-0"
+                        className="h-10 w-10 md:h-8 md:w-8 rounded-lg bg-action text-on-action inline-flex items-center justify-center disabled:opacity-35 shrink-0"
                       >
                         <Send size={13} />
                       </button>
